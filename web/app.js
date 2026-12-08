@@ -1,17 +1,83 @@
 const app=document.querySelector('#app');
-const categories=await fetch('/api/categories').then(r=>{if(!r.ok)throw Error('Falha ao carregar');return r.json()}).catch(()=>[]);
-const names=['Mariana, 28','Lucas, 30','Camila, 26','Rafael, 32','Julia, 25','Bruno, 29'];
-const states=['available','busy','offline'];
-const statusLabels={available:'Online — disponível',busy:'Online — indisponível',offline:'Offline'};
-const cities=['Feira de Santana','Salvador','Camaçari'];
+const nav=document.querySelector('#account-nav');
+const enabled=new Set(['amizades','companhia','hobbies']);
+const ufs='AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
+let categories=[], account=null, revision=0;
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function link(text,href,cls){const node=el('a',text,cls);node.href=href;return node;}
-function select(options,label){const node=el('select');node.setAttribute('aria-label',label);for(const value of options){node.append(el('option',value));}return node;}
+function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
+function select(options,label){const node=el('select');node.setAttribute('aria-label',label);for(const item of options){const [value,title]=Array.isArray(item)?item:[item,item];const opt=el('option',title);opt.value=value;node.append(opt);}return node;}
+function field(label,control){const wrap=el('label',undefined,'field');wrap.append(el('span',label),control);return wrap;}
+function input(type,max,required=true){const node=el('input');node.type=type;node.maxLength=max;node.required=required;return node;}
+function status(){const node=el('p',undefined,'feedback');node.setAttribute('role','status');return node;}
+function formButton(form,text,fn,feedback){const submit=el('button',text,'primary');submit.type='submit';form.append(submit,feedback);form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;feedback.textContent='Processando...';try{await fn();}catch(error){feedback.textContent=error.message;}finally{submit.disabled=false;}};}
+async function api(path,{method='GET',data,signal}={}){
+ const res=await fetch('/api'+path,{method,credentials:'same-origin',signal,...(data!==undefined?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
+ const value=await res.json();if(!res.ok)throw Object.assign(Error(value.error||'Falha na comunicação.'),{status:res.status});return value;
+}
+async function refreshAccount(){try{account=(await api('/me')).account;}catch(error){if(error.status===401)account=null;else throw error;}updateNav();}
+function updateNav(){
+ nav.replaceChildren();
+ if(account){nav.append(link('Minha conta','#conta'));const logout=button('Sair',async()=>{logout.disabled=true;try{await api('/auth/logout',{method:'POST'});account=null;updateNav();location.hash='inicio';render();}catch(error){alert(error.message);}finally{logout.disabled=false;}});nav.append(logout);}
+ else nav.append(link('Entrar','#entrar'),link('Cadastro','#cadastro','primary'));
+}
+function auth(mode){
+ const isRegister=mode==='cadastro';const form=el('form',undefined,'panel form');const email=input('email',254);email.autocomplete='email';const password=input('password',128);password.minLength=12;password.autocomplete=isRegister?'new-password':'current-password';
+ form.append(el('h1',isRegister?'Criar conta':'Entrar'),field('E-mail',email),field('Senha (mínimo de 12 caracteres)',password));
+ if(isRegister)form.append(el('small','Cadastro local de teste. A verificação de e-mail ainda não está disponível.'));
+ formButton(form,isRegister?'Cadastrar':'Entrar',async()=>{account=await api('/auth/'+(isRegister?'register':'login'),{method:'POST',data:{email:email.value,password:password.value}});updateNav();location.hash='conta';},status());
+ app.append(form,link(isRegister?'Já tenho conta':'Criar uma conta',isRegister?'#entrar':'#cadastro'));
+}
+function gate(){app.append(el('p','Entre na sua conta para continuar.'),link('Entrar','#entrar','primary'));}
+function listingCard(item,own=false){
+ const card=el('article',undefined,'card');const photo=el('div',undefined,'photo');card.append(photo,el('h2',item.title),el('small',item.city+' · '+item.state),el('p',item.description),el('small','Válido até '+new Date(item.expires_at).toLocaleString('pt-BR')));
+ if(own)card.append(el('p',item.moderation==='pending'?'Aguardando moderação':item.moderation));
+ return card;
+}
+async function myAccount(current){
+ if(!account)return gate();
+ app.append(el('h1','Minha conta'),el('p',account.email),link('Criar anúncio','#novo','primary'),el('h2','Meus anúncios'));
+ const area=el('section',undefined,'cards');app.append(area);
+ try{const {items}=await api('/me/listings');if(current!==revision)return;
+ if(!items.length)area.append(el('p','Você não tem anúncios ativos.'));
+ for(const item of items){const card=listingCard(item,true);const feedback=status();const remove=button('Excluir anúncio',async()=>{if(!confirm('Excluir este anúncio?'))return;remove.disabled=true;try{await api('/listings/'+item.id,{method:'DELETE'});render();}catch(error){feedback.textContent=error.message;remove.disabled=false;}});card.append(remove,feedback);area.append(card);}
+ }catch(error){if(current===revision)area.append(el('p',error.message));}
+}
+function createListing(categoryId){
+ if(!account)return gate();
+ const form=el('form',undefined,'panel form');const category=select(categories.filter(c=>enabled.has(c.id)).map(c=>[c.id,c.title]),'Categoria');
+ if(enabled.has(categoryId))category.value=categoryId;
+ const title=input('text',100),city=input('text',100),desc=el('textarea');desc.maxLength=1000;desc.required=true;desc.rows=5;
+ const state=select([['','Selecione'],...ufs],'Estado');state.required=true;
+ const hours=select([[6,'6 horas'],[24,'24 horas'],[72,'3 dias'],[168,'7 dias']],'Validade');hours.value='24';
+ form.append(el('h1','Criar anúncio'),field('Categoria',category),field('Título',title),field('Estado',state),field('Cidade',city),field('Descrição',desc),field('Validade',hours),el('small','Seu anúncio ficará pendente de moderação. Fotos e publicação pública ainda não estão habilitadas.'));
+ formButton(form,'Enviar para análise',async()=>{await api('/listings',{method:'POST',data:{category:category.value,title:title.value,description:desc.value,state:state.value,city:city.value,hours:Number(hours.value)}});location.hash='conta';},status());app.append(form);
+}
+async function classifieds(category,current){
+ if(!enabled.has(category.id)){app.append(el('p','Categoria em desenvolvimento. A publicação estará disponível após a integração dos controles de segurança e maioridade.'));return;}
+ app.append(link('+ Criar anúncio','#novo/'+category.id,'primary'));
+ const toolbar=el('div',undefined,'toolbar'),state=select([['','Todos os estados'],...ufs],'Estado'),city=input('search',100,false),search=input('search',100,false);
+ city.placeholder='Cidade';city.setAttribute('aria-label','Cidade');search.placeholder='Pesquisar anúncios';search.setAttribute('aria-label','Pesquisar anúncios');
+ toolbar.append(state,city,search);app.append(toolbar);
+ const grid=el('section',undefined,'cards');app.append(grid);
+ let items=[];
+ const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+ function filter(){grid.replaceChildren();for(const item of items){if(state.value&&state.value!==item.state)continue;if(!normalize(item.city).includes(normalize(city.value)))continue;if(!normalize(item.title+' '+item.description).includes(normalize(search.value)))continue;grid.append(listingCard(item));}if(!grid.childElementCount)grid.append(el('p','Nenhum anúncio aprovado encontrado.'));}
+ state.onchange=city.oninput=search.oninput=filter;
+ grid.append(el('p','Carregando anúncios...'));
+ try{const result=await api('/listings?category='+encodeURIComponent(category.id));if(current!==revision)return;items=result.items;filter();}catch(error){if(current===revision)grid.replaceChildren(el('p',error.message));}
+}
 function render(){
- app.replaceChildren();
- const category=categories.find(c=>c.id===location.hash.slice(1));
- if(!category){const home=el('div',undefined,'home');for(const c of categories)home.append(link(c.title+'  ›','#'+c.id,'tile'));app.append(home);if(!categories.length)app.append(el('p','Não foi possível carregar as categorias.'));return;}
- app.append(link('‹ Início','#'),el('h1',category.title));
+ const current=++revision;app.replaceChildren();
+ const route=location.hash.slice(1)||'inicio';
+ if(route==='inicio'){const home=el('div',undefined,'home');for(const c of categories)home.append(link(c.title+'  ›','#'+c.id,'tile'));app.append(home);return;}
+ app.append(link('‹ Início','#inicio'));
+ if(['entrar','cadastro'].includes(route)){auth(route);return;}
+ if(route==='conta'){myAccount(current);return;}
+ if(route==='novo'||route.startsWith('novo/')){createListing(route.split('/')[1]);return;}
+ const category=categories.find(c=>c.id===route);
+ if(!category){app.append(el('p','Página não encontrada.'));return;}
+ app.append(el('h1',category.title));
  if(category.kind==='restricted'){app.append(el('p','Área indisponível neste protótipo. Requer verificação de maioridade e moderação antes da ativação.'));return;}
  if(category.kind==='private'){app.append(el('p','Chat privado ainda não implementado.'));return;}
  if(category.kind==='community'){
@@ -22,10 +88,7 @@ function render(){
    post.append(like,comment);app.append(post);
   }return;
  }
- const tools=el('div',undefined,'toolbar');const state=select(['Todos os estados','Bahia'],'Estado');const city=select(['Todas as cidades',...cities],'Cidade');const search=el('input');search.placeholder='Pesquisar anúncio';search.setAttribute('aria-label','Pesquisar anúncio');tools.append(state,city,search);app.append(tools);
- const legend=el('div',undefined,'legend');for(const key of states){const item=el('span');item.append(el('span',undefined,'dot '+key),document.createTextNode(statusLabels[key]));legend.append(item);}app.append(legend);
- const grid=el('section',undefined,'cards');app.append(grid);
- function filter(){grid.replaceChildren();names.forEach((name,i)=>{const place=cities[i%3],status=states[i%3];if(city.selectedIndex&&city.value!==place)return;if(!name.toLowerCase().includes(search.value.toLowerCase()))return;const card=el('article',undefined,'card');const photo=el('div',undefined,'photo');photo.append(el('span',undefined,'status '+status));card.append(photo,el('h2',name),el('small',place+' · BA'),el('p',statusLabels[status]));grid.append(card);});if(!grid.childElementCount)grid.append(el('p','Nenhum anúncio encontrado.'));}
- city.onchange=search.oninput=filter;filter();
+
+ classifieds(category,current);
 }
-window.addEventListener('hashchange',render);render();
+try{categories=await api('/categories');await refreshAccount();window.addEventListener('hashchange',render);render();}catch(error){app.replaceChildren(el('p','Não foi possível iniciar: '+error.message));}

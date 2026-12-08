@@ -20,6 +20,8 @@ test('cadastro, sessão, anúncios pendentes e autorização',async t=>{
  const created=await call('/api/listings','POST',listing,cookie);assert.equal(created.status,201);
  const item=await created.json();assert.equal(item.moderation,'pending');
  assert.equal((await (await call('/api/listings')).json()).items.length,0);
+ assert.equal((await (await call('/api/listings?category=amizades')).json()).items.length,0);
+ assert.equal((await call('/api/listings?category=casuais')).status,403);
  assert.equal((await call('/api/listings','POST',listing,cookie)).status,409);
  const other=await call('/api/auth/register','POST',{email:'outro@example.test',password:creds.password});
  const otherCookie=other.headers.get('set-cookie').split(';')[0];

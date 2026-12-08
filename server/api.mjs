@@ -102,7 +102,11 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
       }
       if(path==='/api/me' && method==='GET') return json(res,200,{account:requireAccount(req,now)});
       if(path==='/api/listings' && method==='GET'){
-        return json(res,200,{items:db.prepare("SELECT id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved' ORDER BY created_at DESC LIMIT 100").all(now)});
+        const category=new URL(req.url,'http://localhost').searchParams.get('category');
+        if(category&&!categories.has(category))throw fail(403,'Categoria indisponível.');
+        const sql="SELECT id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved'";
+        const items=category?db.prepare(sql+" AND category=? ORDER BY created_at DESC LIMIT 100").all(now,category):db.prepare(sql+" ORDER BY created_at DESC LIMIT 100").all(now);
+        return json(res,200,{items});
       }
       if(path==='/api/me/listings' && method==='GET'){
         const user=requireAccount(req,now);
@@ -113,7 +117,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
         if(!categories.has(input.category)) throw fail(403,'Categoria indisponível até a integração de segurança.');
         const title=clean(input.title,100),description=clean(input.description,1000),state=clean(input.state,2).toUpperCase(),city=clean(input.city,100);
         const hours=input.hours;
-        if(!title||!description||!city||!/^[A-Z]{2}$/.test(state)||![6,24,72,168].includes(hours)) throw fail(400,'Dados do anúncio inválidos.');
+        if(!title||!description||!city||!new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')).has(state)||![6,24,72,168].includes(hours)) throw fail(400,'Dados do anúncio inválidos.');
         const exists=db.prepare('SELECT id FROM listings WHERE account_id=? AND expires_at>?').get(user.id,now);
         if(exists)throw fail(409,'Já existe um anúncio ativo nesta conta.');
         const id=randomUUID();const expires=now+hours*3600000;
