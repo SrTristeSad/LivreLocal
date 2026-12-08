@@ -1,0 +1,13 @@
+// Development retention only. A production retention and evidence-hold policy is required.
+export function sweepExpired(db, now=Date.now()) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const sessions=db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(now).changes;
+    const listings=db.prepare('DELETE FROM listings WHERE expires_at<=?').run(now).changes;
+    db.exec('COMMIT');
+    return {sessions,listings};
+  } catch(error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}

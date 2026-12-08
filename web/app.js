@@ -18,7 +18,7 @@ async function api(path,{method='GET',data,signal}={}){
 async function refreshAccount(){try{account=(await api('/me')).account;}catch(error){if(error.status===401)account=null;else throw error;}updateNav();}
 function updateNav(){
  nav.replaceChildren();
- if(account){nav.append(link('Minha conta','#conta'));const logout=button('Sair',async()=>{logout.disabled=true;try{await api('/auth/logout',{method:'POST'});account=null;updateNav();location.hash='inicio';render();}catch(error){alert(error.message);}finally{logout.disabled=false;}});nav.append(logout);}
+ if(account){nav.append(link('Minha conta','#conta'));if(account.moderator)nav.append(link('Moderação','#moderacao'));const logout=button('Sair',async()=>{logout.disabled=true;try{await api('/auth/logout',{method:'POST'});account=null;updateNav();location.hash='inicio';render();}catch(error){alert(error.message);}finally{logout.disabled=false;}});nav.append(logout);}
  else nav.append(link('Entrar','#entrar'),link('Cadastro','#cadastro','primary'));
 }
 function auth(mode){
@@ -31,17 +31,39 @@ function auth(mode){
 function gate(){app.append(el('p','Entre na sua conta para continuar.'),link('Entrar','#entrar','primary'));}
 function listingCard(item,own=false){
  const card=el('article',undefined,'card');const photo=el('div',undefined,'photo');card.append(photo,el('h2',item.title),el('small',item.city+' · '+item.state),el('p',item.description),el('small','Válido até '+new Date(item.expires_at).toLocaleString('pt-BR')));
- if(own)card.append(el('p',item.moderation==='pending'?'Aguardando moderação':item.moderation));
+ if(own)card.append(el('p',({pending:'Aguardando moderação',approved:'Aprovado',rejected:'Rejeitado'})[item.moderation]||'Estado desconhecido'));
  return card;
 }
 async function myAccount(current){
  if(!account)return gate();
- app.append(el('h1','Minha conta'),el('p',account.email),link('Criar anúncio','#novo','primary'),el('h2','Meus anúncios'));
+ app.append(el('h1','Minha conta'),el('p',account.email),el('small','ID da conta: '+account.id),link('Criar anúncio','#novo','primary'),el('h2','Meus anúncios'));
  const area=el('section',undefined,'cards');app.append(area);
  try{const {items}=await api('/me/listings');if(current!==revision)return;
  if(!items.length)area.append(el('p','Você não tem anúncios ativos.'));
  for(const item of items){const card=listingCard(item,true);const feedback=status();const remove=button('Excluir anúncio',async()=>{if(!confirm('Excluir este anúncio?'))return;remove.disabled=true;try{await api('/listings/'+item.id,{method:'DELETE'});render();}catch(error){feedback.textContent=error.message;remove.disabled=false;}});card.append(remove,feedback);area.append(card);}
  }catch(error){if(current===revision)area.append(el('p',error.message));}
+}
+async function moderation(current){
+ if(!account?.moderator){app.append(el('p','Acesso administrativo negado.'));return;}
+ app.append(el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
+ const grid=el('section',undefined,'cards');app.append(grid);
+ try{
+  const {items}=await api('/admin/listings');if(current!==revision)return;
+  if(!items.length)grid.append(el('p','Nenhum anúncio pendente.'));
+  for(const item of items){
+   const card=listingCard(item);card.append(el('small','Categoria: '+item.category));
+   const feedback=status();const controls=el('div',undefined,'toolbar');
+   for(const [decision,label] of [['approved','Aprovar'],['rejected','Rejeitar']]){
+    const action=button(label,async()=>{
+     for(const b of controls.children)b.disabled=true;
+     try{await api('/admin/listings/'+item.id,{method:'POST',data:{decision}});if(current===revision)render();}
+     catch(error){feedback.textContent=error.message;for(const b of controls.children)b.disabled=false;}
+    });
+    controls.append(action);
+   }
+   card.append(controls,feedback);grid.append(card);
+  }
+ }catch(error){if(current===revision)grid.append(el('p',error.message));}
 }
 function createListing(categoryId){
  if(!account)return gate();
@@ -74,6 +96,7 @@ function render(){
  app.append(link('‹ Início','#inicio'));
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
+ if(route==='moderacao'){moderation(current);return;}
  if(route==='novo'||route.startsWith('novo/')){createListing(route.split('/')[1]);return;}
  const category=categories.find(c=>c.id===route);
  if(!category){app.append(el('p','Página não encontrada.'));return;}

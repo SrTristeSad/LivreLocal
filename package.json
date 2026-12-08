@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node server/index.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "moderator": "node server/moderator-cli.mjs"
   }
 }

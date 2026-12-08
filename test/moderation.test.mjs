@@ -1,0 +1,35 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {makeServer} from '../server/index.mjs';
+import {openStore} from '../server/store.mjs';
+import {sweepExpired} from '../server/maintenance.mjs';
+test('moderação exige privilégio e expiração remove anúncios de teste',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'ll-test-'));const dbPath=join(dir,'test.sqlite');let now=Date.now();
+ const server=makeServer({dbPath,clock:()=>now});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const db=openStore(dbPath);t.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});});
+ const base='http://127.0.0.1:'+server.address().port;
+ const call=(path,method='GET',data,cookie)=>fetch(base+path,{method,headers:{origin:base,...(data?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ async function register(email){const r=await call('/api/auth/register','POST',{email,password:'senha-longa-teste'});assert.equal(r.status,201);return {...await r.json(),cookie:r.headers.get('set-cookie').split(';')[0]};}
+ const author=await register('author@example.test'),moderator=await register('moderator@example.test');
+ const listing={category:'amizades',title:'Grupo RPG',description:'Pessoas para jogar',state:'BA',city:'Salvador',hours:6};
+ const created=await call('/api/listings','POST',listing,author.cookie);assert.equal(created.status,201);const {id}=await created.json();
+ const url='/api/admin/listings/'+id;
+ assert.equal((await call('/api/admin/listings')).status,401);
+ assert.equal((await call(url,'POST',{decision:'approved'},author.cookie)).status,403);
+ db.prepare('INSERT INTO moderators VALUES (?)').run(author.id);
+ assert.equal((await call(url,'POST',{decision:'approved'},author.cookie)).status,409);
+ db.prepare('INSERT INTO moderators VALUES (?)').run(moderator.id);
+ assert.equal((await (await call('/api/admin/listings','GET',undefined,moderator.cookie)).json()).items.length,1);
+ assert.equal((await call(url,'POST',{decision:'approved'},moderator.cookie)).status,200);
+ assert.equal((await call(url,'POST',{decision:'rejected'},moderator.cookie)).status,409);
+ assert.equal((await (await call('/api/listings?category=amizades')).json()).items[0].id,id);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM moderation_events').get().n,1);
+ db.prepare('DELETE FROM moderators WHERE account_id=?').run(moderator.id);
+ assert.equal((await call('/api/admin/listings','GET',undefined,moderator.cookie)).status,403);
+ now+=7*3600000;assert.equal(sweepExpired(db,now).listings,1);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM listings').get().n,0);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM moderation_events').get().n,1);
+});

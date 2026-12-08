@@ -21,6 +21,14 @@ export function openStore(path = ':memory:') {
       state TEXT NOT NULL, city TEXT NOT NULL, created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL, moderation TEXT NOT NULL DEFAULT 'pending'
     );
+    CREATE TABLE IF NOT EXISTS moderators (
+      account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS moderation_events (
+      id INTEGER PRIMARY KEY, listing_id TEXT NOT NULL,
+      moderator_id TEXT NOT NULL, decision TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS moderation_queue ON listings(moderation,expires_at,created_at);
     CREATE INDEX IF NOT EXISTS listings_expiry ON listings(expires_at);
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
   `);

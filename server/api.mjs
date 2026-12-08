@@ -52,11 +52,16 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
   function account(req, now) {
     const token = cookieToken(req);
     if (!token) return null;
-    return db.prepare('SELECT a.id,a.email FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>?').get(sha(token),now) || null;
+    return db.prepare('SELECT a.id,a.email,EXISTS(SELECT 1 FROM moderators m WHERE m.account_id=a.id) AS moderator FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>?').get(sha(token),now) || null;
   }
   function requireAccount(req, now) {
     const user = account(req,now);
     if (!user) throw fail(401,'Entre na sua conta.');
+    return user;
+  }
+  function requireModerator(req, now) {
+    const user=requireAccount(req,now);
+    if(!user.moderator) throw fail(403,'Acesso administrativo negado.');
     return user;
   }
   function setCookie(res, token, age) {
@@ -88,12 +93,12 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
             const id=randomUUID();
             try {db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,email,hash,now);}
             catch (error) {if(String(error.code).startsWith('ERR_SQLITE') && String(error.message).includes('UNIQUE')) throw fail(409,'Não foi possível cadastrar esta conta.');throw error;}
-            session(res,id,now);return json(res,201,{id,email});
+            session(res,id,now);return json(res,201,{id,email,moderator:false});
           }
           const user=db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
           const ok=await checkPassword(input.password,user?.password_hash || ('0'.repeat(32)+':'+ '0'.repeat(128)));
           if(!user || !ok) throw fail(401,'Credenciais inválidas.');
-          session(res,user.id,now);return json(res,200,{id:user.id,email:user.email});
+          session(res,user.id,now);return json(res,200,{id:user.id,email:user.email,moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
         } finally {activeAuth--;}
       }
       if(path==='/api/auth/logout' && method==='POST'){
@@ -101,10 +106,28 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
         setCookie(res,'',0);return json(res,200,{ok:true});
       }
       if(path==='/api/me' && method==='GET') return json(res,200,{account:requireAccount(req,now)});
+      if(path==='/api/admin/listings' && method==='GET'){
+        requireModerator(req,now);
+        const items=db.prepare("SELECT id,category,title,description,state,city,created_at,expires_at,moderation FROM listings WHERE expires_at>? AND moderation='pending' ORDER BY created_at,id LIMIT 100").all(now);
+        return json(res,200,{items});
+      }
+      const review=path.match(/^\/api\/admin\/listings\/([a-f0-9-]{36})$/);
+      if(review&&method==='POST'){
+        const user=requireModerator(req,now);const input=await body(req);
+        if(!['approved','rejected'].includes(input.decision))throw fail(400,'Decisão inválida.');
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const result=db.prepare("UPDATE listings SET moderation=? WHERE id=? AND expires_at>? AND moderation='pending' AND account_id<>? AND category IN ('amizades','companhia','hobbies')").run(input.decision,review[1],clock(),user.id);
+          if(!result.changes)throw fail(409,'Anúncio indisponível, próprio ou já revisado.');
+          db.prepare('INSERT INTO moderation_events(listing_id,moderator_id,decision,created_at) VALUES (?,?,?,?)').run(review[1],user.id,input.decision,clock());
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+        return json(res,200,{ok:true});
+      }
       if(path==='/api/listings' && method==='GET'){
         const category=new URL(req.url,'http://localhost').searchParams.get('category');
         if(category&&!categories.has(category))throw fail(403,'Categoria indisponível.');
-        const sql="SELECT id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved'";
+        const sql="SELECT id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved' AND category IN ('amizades','companhia','hobbies')";
         const items=category?db.prepare(sql+" AND category=? ORDER BY created_at DESC LIMIT 100").all(now,category):db.prepare(sql+" ORDER BY created_at DESC LIMIT 100").all(now);
         return json(res,200,{items});
       }
