@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'no
 import { promisify } from 'node:util';
 import {createPresence} from './presence.mjs';
 import {normalizePhoto} from './photos.mjs';
+import {makeCommunity} from './community.mjs';
 import {isBlocked,blockListing,reportListing,reviewReport} from './safety.mjs';
 const derive = promisify(scrypt);
 const DAY = 86400000;
@@ -76,6 +77,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
     db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(sha(token),id,now+7*DAY);
     setCookie(res,token,7*86400);
   }
+  const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json});
   return async function api(req,res,path) {
     const method=req.method; const now=clock();
     if (!['GET','POST','DELETE'].includes(method)) return json(res,405,{error:'Método não permitido.'});
@@ -85,6 +87,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         const expected = (secureCookies?'https://':'http://')+req.headers.host;
         if (origin !== expected) throw fail(403,'Origem não permitida.');
       }
+      if(path.startsWith('/api/community/'))return await community(req,res,path);
       if (method==='POST' && ['/api/auth/register','/api/auth/login'].includes(path)) {
         limit(req,now);
         if (activeAuth >= 4) throw fail(429,'Tente novamente mais tarde.');

@@ -125,7 +125,7 @@ async function myAccount(current){
 }
 async function moderation(current){
  if(!account?.moderator){app.append(el('p','Acesso administrativo negado.'));return;}
- app.append(link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
+ app.append(link('Moderação do mural','#moderacao-mural'),el('span',' · '),link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
  const grid=el('section',undefined,'cards');app.append(grid);
  try{
   const {items}=await api('/admin/listings');if(current!==revision)return;
@@ -191,6 +191,69 @@ async function classifieds(category,current){
  listingTimer=setInterval(()=>{if(!document.hidden)refresh();},20000);
  await refresh();
 }
+function communityComposer(parent,after){
+ const form=el('form',undefined,'panel form');const nickname=input('text',32),content=el('textarea');content.required=true;content.maxLength=parent?500:1500;content.rows=3;
+ form.append(field('Apelido público',nickname),field(parent?'Comentário':'Publicação',content),el('small','O conteúdo será revisado antes da publicação. Não inclua informações pessoais ou conteúdo sexual.'));
+ formButton(form,'Enviar para análise',async()=>{await api(parent?'/community/entries/'+parent+'/comments':'/community/posts',{method:'POST',data:{nickname:nickname.value,content:content.value}});form.reset();await after();},status());
+ return form;
+}
+function communityCard(item,comment=false){
+ const card=el('article',undefined,comment?'community-comment':'post');card.append(el('strong',item.nickname),el('p',item.content),el('small','Expira em '+new Date(item.expires_at).toLocaleString('pt-BR')));
+ if(account&&!item.own){
+  const reason=select([['','Denunciar…'],...reasons],'Motivo da denúncia');
+  const report=button('Enviar denúncia',async()=>{if(!reason.value)return;report.disabled=true;try{await api('/community/entries/'+item.id+'/report',{method:'POST',data:{reason:reason.value}});report.textContent='Denúncia recebida';}catch(error){alert(error.message);report.disabled=false;}});
+  const block=button('Bloquear',async()=>{if(!confirm('Bloquear esta conta?'))return;try{await api('/community/entries/'+item.id+'/block',{method:'POST'});render();}catch(error){alert(error.message);}});
+  const controls=el('div',undefined,'toolbar');controls.append(reason,report,block);card.append(controls);
+ }
+ return card;
+}
+async function community(current){
+ app.append(el('small','Mural livre • publicações temporárias de 24 horas'));
+ if(account){app.append(communityComposer(null,async()=>{render();}));app.append(link('Minhas publicações e comentários','#meus-posts'));}else app.append(link('Entrar para participar','#entrar'));
+ const feed=el('section');app.append(feed);
+ try{
+  const {items}=await api('/community/posts');if(current!==revision)return;
+  if(!items.length)feed.append(el('p','Nenhuma publicação aprovada.'));
+  for(const item of items){
+   const card=communityCard(item);const controls=el('div',undefined,'toolbar');
+   const like=button((item.liked?'♥ ':'♡ ')+item.likes,async()=>{
+    if(!account){location.hash='entrar';return;}
+    like.disabled=true;
+    try{const result=await api('/community/entries/'+item.id+'/like',{method:item.liked?'DELETE':'POST'});item.likes=Math.max(0,item.likes+(result.liked?1:-1));item.liked=result.liked;like.textContent=(item.liked?'♥ ':'♡ ')+item.likes;like.setAttribute('aria-pressed',String(item.liked));}catch(error){alert(error.message);}finally{like.disabled=false;}
+   });like.setAttribute('aria-pressed',String(item.liked));
+   const comments=el('section');const toggle=button('Comentários',async()=>{
+    if(!comments.hidden&&comments.childElementCount){comments.hidden=true;return;}
+    comments.hidden=false;comments.replaceChildren(el('p','Carregando...'));
+    try{const result=await api('/community/entries/'+item.id+'/comments');comments.replaceChildren();for(const entry of result.items)comments.append(communityCard(entry,true));if(!result.items.length)comments.append(el('small','Nenhum comentário aprovado.'));if(account)comments.append(communityComposer(item.id,async()=>{comments.append(el('p','Comentário enviado para análise.'));}));}catch(error){comments.replaceChildren(el('p',error.message));}
+   });
+   controls.append(like,toggle);card.append(controls,comments);feed.append(card);
+  }
+ }catch(error){if(current===revision)feed.append(el('p',error.message));}
+}
+async function myCommunity(current){
+ if(!account)return gate();
+ app.append(el('h1','Minhas publicações'),link('Voltar ao mural','#livre'));
+ try{const {items}=await api('/community/mine');if(current!==revision)return;
+ if(!items.length)app.append(el('p','Nenhum conteúdo ativo.'));
+ for(const item of items){const card=communityCard(item,!!item.parent_id);card.append(el('small',({pending:'Aguardando moderação',approved:'Aprovado',rejected:'Rejeitado'})[item.moderation]));
+ card.append(button('Excluir',async()=>{if(!confirm('Excluir este conteúdo?'))return;try{await api('/community/entries/'+item.id,{method:'DELETE'});render();}catch(error){alert(error.message);}}));app.append(card);}
+ }catch(error){if(current===revision)app.append(el('p',error.message));}
+}
+async function communityAdmin(current){
+ if(!account?.moderator)return gate();
+ app.append(el('h1','Moderação do mural'));
+ for(const [type,title] of [['queue','Conteúdos pendentes'],['reports','Denúncias']]){
+  const section=el('section');section.append(el('h2',title));app.append(section);
+  try{const {items}=await api('/community/admin/'+type);if(current!==revision)return;
+   if(!items.length)section.append(el('p','Nenhum item pendente.'));
+   for(const item of items){const entry=type==='reports'?item.snapshot:item;const card=el('article',undefined,'post');card.append(el('strong',entry.nickname),el('p',entry.content));if(type==='reports')card.append(el('small',reasons.find(r=>r[0]===item.reason)?.[1]||item.reason));
+   const controls=el('div',undefined,'toolbar');
+   for(const [decision,label] of type==='queue'?[['approved','Aprovar'],['rejected','Rejeitar']]:[['removed','Retirar conteúdo'],['dismissed','Encerrar denúncia']]){
+    controls.append(button(label,async()=>{for(const b of controls.children)b.disabled=true;try{await api('/community/admin/'+type+'/'+item.id,{method:'POST',data:{decision}});render();}catch(error){alert(error.message);for(const b of controls.children)b.disabled=false;}}));
+   }card.append(controls);section.append(card);}
+  }catch(error){if(current===revision)section.append(el('p',error.message));}
+ }
+}
 function render(){
  const current=++revision;clearInterval(listingTimer);listingTimer=null;app.replaceChildren();
  const route=location.hash.slice(1)||'inicio';
@@ -199,6 +262,8 @@ function render(){
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
  if(route==='moderacao'){moderation(current);return;}
+ if(route==='meus-posts'){myCommunity(current);return;}
+ if(route==='moderacao-mural'){communityAdmin(current);return;}
  if(route==='denuncias'){reports(current);return;}
  if(route==='bloqueios'){blocks(current);return;}
  if(/^denunciar\/[a-f0-9-]{36}$/.test(route)){reportForm(route.split('/')[1]);return;}
@@ -208,14 +273,7 @@ function render(){
  app.append(el('h1',category.title));
  if(category.kind==='restricted'){app.append(el('p','Área indisponível neste protótipo. Requer verificação de maioridade e moderação antes da ativação.'));return;}
  if(category.kind==='private'){app.append(el('p','Chat privado ainda não implementado.'));return;}
- if(category.kind==='community'){
-  for(const text of ['Alguém gosta de desenhar?','Procurando companhia para jogar RPG.']){
-   const post=el('article',undefined,'post');post.append(el('small','Publicação fictícia'),el('p',text));
-   const like=el('button','♡ Curtir');let liked=false;like.onclick=()=>{liked=!liked;like.textContent=liked?'♥ 1':'♡ Curtir';like.setAttribute('aria-pressed',String(liked));};like.setAttribute('aria-pressed','false');
-   const comment=el('button','Comentar');comment.onclick=()=>{const field=el('input');field.placeholder='Comentário local de teste';const send=el('button','Adicionar');send.onclick=()=>{if(field.value.trim()){post.append(el('p',field.value));field.remove();send.remove();}};post.append(field,send);comment.disabled=true;};
-   post.append(like,comment);app.append(post);
-  }return;
- }
+ if(category.kind==='community'){community(current);return;}
 
  classifieds(category,current);
 }

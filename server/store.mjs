@@ -43,6 +43,26 @@ export function openStore(path = ':memory:') {
       report_id TEXT PRIMARY KEY REFERENCES listing_reports(id) ON DELETE CASCADE,
       jpeg BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS community_entries (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      parent_id TEXT REFERENCES community_entries(id) ON DELETE CASCADE,
+      nickname TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL, moderation TEXT NOT NULL DEFAULT 'pending'
+    );
+    CREATE INDEX IF NOT EXISTS community_parent ON community_entries(parent_id,moderation,expires_at);
+    CREATE INDEX IF NOT EXISTS community_author ON community_entries(account_id,created_at);
+    CREATE TABLE IF NOT EXISTS community_likes (
+      post_id TEXT NOT NULL REFERENCES community_entries(id) ON DELETE CASCADE,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      PRIMARY KEY(post_id,account_id)
+    );
+    CREATE TABLE IF NOT EXISTS community_reports (
+      id TEXT PRIMARY KEY, entry_id TEXT NOT NULL, reporter_id TEXT NOT NULL,
+      target_id TEXT NOT NULL, reason TEXT NOT NULL, snapshot TEXT NOT NULL,
+      created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      reviewer_id TEXT, reviewed_at INTEGER, UNIQUE(entry_id,reporter_id)
+    );
+    CREATE INDEX IF NOT EXISTS community_report_queue ON community_reports(status,created_at);
     CREATE TABLE IF NOT EXISTS moderators (
       account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
     );

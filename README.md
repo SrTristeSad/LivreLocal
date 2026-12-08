@@ -16,7 +16,7 @@ Abra http://127.0.0.1:3000.
 
 ## Núcleo da API — desenvolvimento local
 
-SQLite em data/livrelocal.sqlite (ou DB_PATH). A interface está integrada ao cadastro, login, logout, criação e exclusão de anúncios próprios e consulta de anúncios aprovados. Os filtros de UF, cidade e texto atuam na lista retornada pela API (até 100 anúncios por categoria). O mural público permanece demonstrativo.
+SQLite em data/livrelocal.sqlite (ou DB_PATH). A interface está integrada ao cadastro, login, logout, criação e exclusão de anúncios próprios e consulta de anúncios aprovados. Os filtros de UF, cidade e texto atuam na lista retornada pela API (até 100 anúncios por categoria). O mural público livre possui publicações e comentários reais, sujeitos à moderação.
 
 - POST /api/auth/register e /api/auth/login: JSON com email e password (12–128 caracteres).
 - POST /api/auth/logout; GET /api/me.
@@ -74,3 +74,9 @@ Antes de produção: definir política de retenção e acesso a evidências, pro
 - GET /api/me/blocks; DELETE /api/me/blocks/:id
 - GET /api/admin/reports; GET /api/admin/reports/:id/photo
 - POST /api/admin/reports/:id (decision: removed ou dismissed)
+
+## Mural público livre
+
+Publicações de texto com apelido escolhido para cada entrada, validade provisória de 24 horas a partir da criação; comentários herdam o vencimento da publicação. Publicações e comentários começam pendentes e só aparecem após aprovação humana. Curtidas são únicas por conta e podem ser removidas. Bloqueios aplicam-se ao mural autenticado. Denúncias preservam cópias do texto e são analisadas na fila de moderação do mural. Exclusão ou expiração remove comentários e curtidas vinculados, mas não as denúncias. O apelido não representa uma identidade verificada. Fotos no mural, auditoria de decisões da fila inicial, limites de abuso resistentes a exclusões, atualização automática e retenção de evidências de produção ainda não estão implementados. Área adulta desativada.
+
+Rotas: GET/POST /api/community/posts; GET /api/community/mine; GET/POST /api/community/entries/:id/comments; POST/DELETE /api/community/entries/:id/like; POST /api/community/entries/:id/report ou /block; DELETE /api/community/entries/:id; GET /api/community/admin/queue ou /reports; POST /api/community/admin/queue/:id ou /reports/:id.

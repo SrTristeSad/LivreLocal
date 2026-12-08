@@ -3,3 +3,5 @@
 .photo{overflow:hidden}.photo img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:cover}.photo .status{z-index:1}.field input[type=file]{padding:9px}
 
 .report-image{display:block;max-width:100%;height:auto;margin-top:12px}.card .toolbar{gap:6px;margin:10px 0}.card .toolbar button{padding:7px;font-size:13px}.panel p{overflow-wrap:anywhere;white-space:pre-wrap}
+
+.post p,.community-comment p{white-space:pre-wrap;overflow-wrap:anywhere}.community-comment{padding:12px;border-top:1px solid #393b46;margin-top:8px}.post .toolbar{gap:8px;margin:12px 0}.post .panel{margin:12px 0}
