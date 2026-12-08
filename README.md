@@ -28,7 +28,7 @@ Requisições de escrita exigem Origin da própria aplicação. Sessões de 7 di
 
 Somente amizades, companhia e hobbies aceitam criação de anúncios de teste. Todo anúncio entra em moderação pendente. A revisão humana pode aprovar ou rejeitar anúncios das categorias habilitadas. No ambiente de teste, anúncios e sessões vencidos são removidos na inicialização e a cada minuto; o registro mínimo da decisão de moderação é separado do anúncio. Não há política de retenção de produção nem mecanismo de preservação de evidências implementado.
 
-Não publicar em produção. Faltam verificação de idade, validação de e-mail, moderação operacional, denúncias, política de retenção, HTTPS, controles de abuso distribuídos, recuperação de conta, integração da comunidade e mensagens, presença real, fotos e revisão de segurança. Área adulta e categorias de encontros permanecem sem publicação real.
+Não publicar em produção. Faltam verificação de idade, validação de e-mail, moderação operacional, denúncias, política de retenção, HTTPS, controles de abuso distribuídos, recuperação de conta, integração da comunidade e mensagens, fotos e revisão de segurança. Área adulta e categorias de encontros permanecem sem publicação real.
 
 ## Moderação local
 
@@ -44,3 +44,10 @@ Atualize a página para abrir Moderação no cabeçalho. Use outra conta para cr
 - POST /api/admin/listings/:id: decisão approved ou rejected.
 - O moderador não pode revisar anúncios próprios nem repetir uma decisão.
 - As categorias de encontros e a área adulta continuam indisponíveis para publicação real.
+
+## Disponibilidade de usuários
+
+A página Minha conta permite optar por disponível, indisponível ou ocultar presença (offline). A preferência começa offline a cada carregamento. O navegador envia um sinal a cada 20 segundos enquanto visível; após 65 segundos sem sinal o estado expira. Os anúncios continuam visíveis até a validade terminar, independentemente da presença. O estado é mantido somente em memória do processo, sem histórico de horários; a API pública fornece apenas o estado do anúncio, sem ID da conta ou sessão. Em múltiplas sessões, indisponível prevalece sobre disponível. Ocultar presença afeta apenas a sessão atual. Reiniciar o servidor limpa a presença. A interface consulta anúncios a cada 20 segundos; não é WebSocket e não garante presença instantânea. Ainda não existe chat que aplique a preferência de disponibilidade.
+
+- POST /api/me/presence: sessão autenticada; JSON com state (available, busy ou offline).
+- GET /api/listings: inclui presence nos anúncios públicos.

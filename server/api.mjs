@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import {createPresence} from './presence.mjs';
 const derive = promisify(scrypt);
 const DAY = 86400000;
 const categories = new Set(['amizades', 'companhia', 'hobbies']);
@@ -38,7 +39,7 @@ async function checkPassword(password, hash) {
 function cookieToken(req) {
   return (req.headers.cookie || '').match(/(?:^|;\s*)ll_session=([a-f0-9]{64})(?:;|$)/)?.[1];
 }
-export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
+export function makeApi(db, {clock=Date.now, secureCookies=false,presence=createPresence({clock})}={}) {
   const buckets = new Map();
   let activeAuth = 0;
   function limit(req, now) {
@@ -102,8 +103,18 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
         } finally {activeAuth--;}
       }
       if(path==='/api/auth/logout' && method==='POST'){
-        const token=cookieToken(req);if(token)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token));
+        const token=cookieToken(req);if(token){const key=sha(token);db.prepare('DELETE FROM sessions WHERE token_hash=?').run(key);presence.remove(key);}
         setCookie(res,'',0);return json(res,200,{ok:true});
+      }
+      if(path==='/api/me/presence' && method==='POST'){
+        requireAccount(req,now);
+        const input=await body(req);
+        if(!['available','busy','offline'].includes(input.state))throw fail(400,'Disponibilidade inválida.');
+        const key=sha(cookieToken(req));
+        const session=db.prepare('SELECT account_id,expires_at FROM sessions WHERE token_hash=? AND expires_at>?').get(key,clock());
+        if(!session)throw fail(401,'Sessão expirada.');
+        if(!presence.update(key,session.account_id,input.state,session.expires_at))throw fail(503,'Presença temporariamente indisponível.');
+        return json(res,200,{state:presence.get(session.account_id)});
       }
       if(path==='/api/me' && method==='GET') return json(res,200,{account:requireAccount(req,now)});
       if(path==='/api/admin/listings' && method==='GET'){
@@ -127,9 +138,9 @@ export function makeApi(db, {clock=Date.now, secureCookies=false}={}) {
       if(path==='/api/listings' && method==='GET'){
         const category=new URL(req.url,'http://localhost').searchParams.get('category');
         if(category&&!categories.has(category))throw fail(403,'Categoria indisponível.');
-        const sql="SELECT id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved' AND category IN ('amizades','companhia','hobbies')";
+        const sql="SELECT id,account_id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved' AND category IN ('amizades','companhia','hobbies')";
         const items=category?db.prepare(sql+" AND category=? ORDER BY created_at DESC LIMIT 100").all(now,category):db.prepare(sql+" ORDER BY created_at DESC LIMIT 100").all(now);
-        return json(res,200,{items});
+        return json(res,200,{items:items.map(({account_id,...item})=>({...item,presence:presence.get(account_id)}))});
       }
       if(path==='/api/me/listings' && method==='GET'){
         const user=requireAccount(req,now);

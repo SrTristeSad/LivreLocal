@@ -5,10 +5,11 @@ import {categories} from '../shared/categories.mjs';
 import {openStore} from './store.mjs';
 import {makeApi} from './api.mjs';
 import {sweepExpired} from './maintenance.mjs';
+import {createPresence} from './presence.mjs';
 const assets = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
 const types = {'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
 export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false}={}){
- const db=openStore(dbPath);sweepExpired(db,clock());const api=makeApi(db,{clock,secureCookies});
+ const db=openStore(dbPath);sweepExpired(db,clock());const presence=createPresence({clock});const api=makeApi(db,{clock,secureCookies,presence});
  const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -28,7 +29,7 @@ export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false
   }catch{res.writeHead(500);res.end('Erro interno');}
  });
  server.requestTimeout=15000;
- const timer=setInterval(()=>{try{sweepExpired(db,clock());}catch{console.error('Falha na manutenção do banco.');}},60000);
+ const timer=setInterval(()=>{try{sweepExpired(db,clock());presence.sweep();}catch{console.error('Falha na manutenção do banco.');}},60000);
  timer.unref();server.once('close',()=>{clearInterval(timer);db.close();});
  return server;
 }
