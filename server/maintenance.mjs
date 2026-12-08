@@ -5,8 +5,9 @@ export function sweepExpired(db, now=Date.now()) {
     const sessions=db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(now).changes;
     const listings=db.prepare('DELETE FROM listings WHERE expires_at<=?').run(now).changes;
     const community=db.prepare('DELETE FROM community_entries WHERE expires_at<=?').run(now).changes;
+    const conversations=db.prepare('DELETE FROM conversations WHERE expires_at<=?').run(now).changes;
     db.exec('COMMIT');
-    return {sessions,listings,community};
+    return {sessions,listings,community,conversations};
   } catch(error) {
     db.exec('ROLLBACK');
     throw error;

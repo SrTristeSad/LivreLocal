@@ -59,6 +59,12 @@ function listingCard(item,own=false,publicCard=false){
  if(own)card.append(el('p',({pending:'Aguardando moderação',approved:'Aprovado',rejected:'Rejeitado'})[item.moderation]||'Estado desconhecido'));
  if(publicCard&&account&&!item.own){
   const controls=el('div',undefined,'toolbar');
+  const invite=button(item.presence==='busy'?'Indisponível':'Conversar',async()=>{
+   invite.disabled=true;
+   try{await api('/conversations',{method:'POST',data:{listing_id:item.id}});location.hash='mensagens';}
+   catch(error){alert(error.message);invite.disabled=false;}
+  });
+  invite.disabled=item.presence==='busy';controls.append(invite);
   controls.append(button('Denunciar',()=>{location.hash='denunciar/'+item.id;}));
   controls.append(button('Bloquear',async()=>{
    if(!confirm('Bloquear esta conta? Os anúncios entre vocês serão ocultados enquanto estiverem autenticados.'))return;
@@ -254,6 +260,31 @@ async function communityAdmin(current){
   }catch(error){if(current===revision)section.append(el('p',error.message));}
  }
 }
+async function privateConversations(current){
+ if(!account)return gate();
+ app.append(el('small','Solicitações privadas • mensagens de texto ainda não habilitadas.'));
+ const refresh=button('Atualizar',()=>render());app.append(refresh);
+ const area=el('section',undefined,'conversation-list');app.append(area);
+ const labels={pending:'Aguardando resposta',accepted:'Conversa autorizada',declined:'Recusada',closed:'Encerrada'};
+ try{
+  const {items}=await api('/conversations');if(current!==revision)return;
+  if(!items.length)area.append(el('p','Nenhuma solicitação ativa. Use Conversar em um anúncio para começar.'));
+  for(const item of items){
+   const card=el('article',undefined,'post');
+   card.append(el('h2',item.label),el('small',item.direction==='incoming'?'Solicitação recebida':'Solicitação enviada'),el('p',labels[item.status]),el('small','Anúncio: '+item.context),el('p','Válido até '+new Date(item.expires_at).toLocaleString('pt-BR')));
+   const controls=el('div',undefined,'toolbar');const feedback=status();
+   const actions=item.status==='pending'?(item.direction==='incoming'?[['accept','Aceitar'],['decline','Recusar']]:[['close','Cancelar']]):item.status==='accepted'?[['close','Encerrar conversa']]:[];
+   for(const [action,label] of actions){
+    controls.append(button(label,async()=>{
+     for(const b of controls.children)b.disabled=true;
+     try{await api('/conversations/'+item.id,{method:'POST',data:{action}});if(current===revision)render();}
+     catch(error){feedback.textContent=error.message;for(const b of controls.children)b.disabled=false;}
+    }));
+   }
+   card.append(controls,feedback);area.append(card);
+  }
+ }catch(error){if(current===revision)area.append(el('p',error.message));}
+}
 function render(){
  const current=++revision;clearInterval(listingTimer);listingTimer=null;app.replaceChildren();
  const route=location.hash.slice(1)||'inicio';
@@ -272,7 +303,7 @@ function render(){
  if(!category){app.append(el('p','Página não encontrada.'));return;}
  app.append(el('h1',category.title));
  if(category.kind==='restricted'){app.append(el('p','Área indisponível neste protótipo. Requer verificação de maioridade e moderação antes da ativação.'));return;}
- if(category.kind==='private'){app.append(el('p','Chat privado ainda não implementado.'));return;}
+ if(category.kind==='private'){privateConversations(current);return;}
  if(category.kind==='community'){community(current);return;}
 
  classifieds(category,current);

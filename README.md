@@ -80,3 +80,13 @@ Antes de produção: definir política de retenção e acesso a evidências, pro
 Publicações de texto com apelido escolhido para cada entrada, validade provisória de 24 horas a partir da criação; comentários herdam o vencimento da publicação. Publicações e comentários começam pendentes e só aparecem após aprovação humana. Curtidas são únicas por conta e podem ser removidas. Bloqueios aplicam-se ao mural autenticado. Denúncias preservam cópias do texto e são analisadas na fila de moderação do mural. Exclusão ou expiração remove comentários e curtidas vinculados, mas não as denúncias. O apelido não representa uma identidade verificada. Fotos no mural, auditoria de decisões da fila inicial, limites de abuso resistentes a exclusões, atualização automática e retenção de evidências de produção ainda não estão implementados. Área adulta desativada.
 
 Rotas: GET/POST /api/community/posts; GET /api/community/mine; GET/POST /api/community/entries/:id/comments; POST/DELETE /api/community/entries/:id/like; POST /api/community/entries/:id/report ou /block; DELETE /api/community/entries/:id; GET /api/community/admin/queue ou /reports; POST /api/community/admin/queue/:id ou /reports/:id.
+
+## Conversas privadas — fase 1
+
+A partir de um anúncio aprovado nas categorias habilitadas, uma conta autenticada pode solicitar uma conversa. Não existe envio de texto nesta fase. O destinatário pode aceitar ou recusar, e qualquer participante pode encerrar. Não são expostos e-mails ou IDs de contas na lista de conversas. O rótulo do solicitante é o título de seu próprio anúncio aprovado, quando existir, ou Pessoa interessada; não é uma identidade verificada.
+
+Solicitações vencem após 24 horas. Conversas aceitas vencem em 7 dias a partir do aceite. Recusa ou encerramento impedem novo convite para o mesmo par por 24 horas. Limites provisórios: 10 convites por conta/dia e 30 pendentes recebidos. Contas indisponíveis (busy) não recebem novas solicitações; offline pode receber. Bloquear encerra convites e conversas do par; desbloquear não os reabre. A limpeza local remove registros expirados. Faltam entrega de mensagens, criptografia ponta a ponta, histórico local, denúncia de conversas, controles de idade, auditoria e política de retenção de produção.
+
+- GET /api/conversations
+- POST /api/conversations (listing_id)
+- POST /api/conversations/:id (action: accept, decline, close)

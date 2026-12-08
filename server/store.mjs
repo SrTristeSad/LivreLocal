@@ -63,6 +63,26 @@ export function openStore(path = ':memory:') {
       reviewer_id TEXT, reviewed_at INTEGER, UNIQUE(entry_id,reporter_id)
     );
     CREATE INDEX IF NOT EXISTS community_report_queue ON community_reports(status,created_at);
+    CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY,
+      sender_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      recipient_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      listing_id TEXT NOT NULL, listing_title TEXT NOT NULL,
+      sender_label TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending','accepted','declined','closed')),
+      created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+      CHECK(sender_id<>recipient_id)
+    );
+    CREATE INDEX IF NOT EXISTS conversation_sender ON conversations(sender_id,created_at);
+    CREATE INDEX IF NOT EXISTS conversation_recipient ON conversations(recipient_id,status,expires_at);
+    CREATE INDEX IF NOT EXISTS conversation_expiry ON conversations(expires_at);
+    CREATE TRIGGER IF NOT EXISTS close_conversations_after_block
+    AFTER INSERT ON blocks BEGIN
+      UPDATE conversations SET status='closed'
+      WHERE status IN ('pending','accepted') AND
+        ((sender_id=NEW.owner_id AND recipient_id=NEW.target_id) OR
+         (recipient_id=NEW.owner_id AND sender_id=NEW.target_id));
+    END;
     CREATE TABLE IF NOT EXISTS moderators (
       account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
     );
