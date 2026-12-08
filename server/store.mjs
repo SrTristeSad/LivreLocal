@@ -25,6 +25,24 @@ export function openStore(path = ':memory:') {
       listing_id TEXT PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
       jpeg BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS blocks (
+      id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      target_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL, UNIQUE(owner_id,target_id), CHECK(owner_id<>target_id)
+    );
+    CREATE INDEX IF NOT EXISTS blocks_target ON blocks(target_id,owner_id);
+    CREATE TABLE IF NOT EXISTS listing_reports (
+      id TEXT PRIMARY KEY, listing_id TEXT NOT NULL, reporter_id TEXT NOT NULL,
+      target_id TEXT NOT NULL, reason TEXT NOT NULL, detail TEXT NOT NULL,
+      snapshot TEXT NOT NULL, created_at INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', reviewer_id TEXT, reviewed_at INTEGER,
+      UNIQUE(listing_id,reporter_id)
+    );
+    CREATE INDEX IF NOT EXISTS report_queue ON listing_reports(status,created_at);
+    CREATE TABLE IF NOT EXISTS report_photos (
+      report_id TEXT PRIMARY KEY REFERENCES listing_reports(id) ON DELETE CASCADE,
+      jpeg BLOB NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS moderators (
       account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
     );

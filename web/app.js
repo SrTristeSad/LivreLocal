@@ -46,7 +46,7 @@ function auth(mode){
  app.append(form,link(isRegister?'Já tenho conta':'Criar uma conta',isRegister?'#entrar':'#cadastro'));
 }
 function gate(){app.append(el('p','Entre na sua conta para continuar.'),link('Entrar','#entrar','primary'));}
-function listingCard(item,own=false){
+function listingCard(item,own=false,publicCard=false){
  const card=el('article',undefined,'card');const photo=el('div',undefined,'photo');card.append(photo,el('h2',item.title),el('small',item.city+' · '+item.state),el('p',item.description),el('small','Válido até '+new Date(item.expires_at).toLocaleString('pt-BR')));
  if(item.has_photo){
  const image=el('img');image.alt='Foto do anúncio';image.loading='lazy';image.decoding='async';image.src='/api/listings/'+encodeURIComponent(item.id)+'/photo';image.onerror=()=>image.remove();photo.append(image);
@@ -57,7 +57,56 @@ function listingCard(item,own=false){
  card.append(el('p',statusLabels[item.presence],'presence-label'));
  }
  if(own)card.append(el('p',({pending:'Aguardando moderação',approved:'Aprovado',rejected:'Rejeitado'})[item.moderation]||'Estado desconhecido'));
+ if(publicCard&&account&&!item.own){
+  const controls=el('div',undefined,'toolbar');
+  controls.append(button('Denunciar',()=>{location.hash='denunciar/'+item.id;}));
+  controls.append(button('Bloquear',async()=>{
+   if(!confirm('Bloquear esta conta? Os anúncios entre vocês serão ocultados enquanto estiverem autenticados.'))return;
+   try{await api('/listings/'+item.id+'/block',{method:'POST'});render();}catch(error){alert(error.message);}
+  }));
+  card.append(controls);
+ }
  return card;
+}
+const reasons=[['spam','Spam ou golpe'],['harassment','Assédio ou ameaça'],['impersonation','Perfil falso'],['minor','Suspeita de menor de idade'],['nonconsensual','Imagem sem consentimento'],['other','Outro motivo']];
+function reportForm(id){
+ if(!account)return gate();
+ const form=el('form',undefined,'panel form');const reason=select(reasons,'Motivo'),detail=el('textarea');detail.maxLength=500;detail.rows=4;
+ form.append(el('h1','Denunciar anúncio'),field('Motivo',reason),field('Detalhes opcionais',detail),el('small','Uma cópia do anúncio e da foto, quando houver, ficará disponível à equipe autorizada para análise. Não envie documentos pessoais aqui.'));
+ formButton(form,'Enviar denúncia',async()=>{await api('/listings/'+id+'/report',{method:'POST',data:{reason:reason.value,detail:detail.value}});form.replaceChildren(el('h1','Denúncia recebida'),el('p','A equipe poderá analisar o conteúdo.'),link('Voltar ao início','#inicio'));},status());
+ app.append(form);
+}
+async function blocks(current){
+ if(!account)return gate();
+ app.append(el('h1','Contas bloqueadas'),el('small','Os identificadores abaixo são referências do bloqueio, não dados pessoais das contas.'));
+ try{
+ const {items}=await api('/me/blocks');if(current!==revision)return;
+ if(!items.length)app.append(el('p','Nenhuma conta bloqueada.'));
+ for(const item of items){
+ const panel=el('article',undefined,'panel');panel.append(el('p','Bloqueio '+item.id.slice(0,8)),el('small',new Date(item.created_at).toLocaleString('pt-BR')));
+ const action=button('Desbloquear',async()=>{action.disabled=true;try{await api('/me/blocks/'+item.id,{method:'DELETE'});render();}catch(error){alert(error.message);action.disabled=false;}});
+ panel.append(action);app.append(panel);
+ }
+ }catch(error){if(current===revision)app.append(el('p',error.message));}
+}
+async function reports(current){
+ if(!account?.moderator){app.append(el('p','Acesso administrativo negado.'));return;}
+ app.append(el('h1','Denúncias pendentes'),link('Moderação de anúncios','#moderacao'));
+ try{
+ const {items}=await api('/admin/reports');if(current!==revision)return;
+ if(!items.length)app.append(el('p','Nenhuma denúncia pendente.'));
+ for(const item of items){
+ const panel=el('article',undefined,'panel');panel.append(el('h2',reasons.find(r=>r[0]===item.reason)?.[1]||item.reason),el('p',item.snapshot.title),el('p',item.snapshot.description),el('small',item.detail||'Sem detalhes adicionais.'));
+ if(item.has_photo){
+  const show=button('Ver evidência de imagem',()=>{const image=el('img');image.alt='Evidência da denúncia';image.className='report-image';image.src='/api/admin/reports/'+item.id+'/photo';panel.append(image);show.disabled=true;});panel.append(show);
+ }
+ const controls=el('div',undefined,'toolbar');
+ for(const [decision,label] of [['removed','Retirar anúncio'],['dismissed','Encerrar sem retirada']]){
+  const action=button(label,async()=>{for(const b of controls.children)b.disabled=true;try{await api('/admin/reports/'+item.id,{method:'POST',data:{decision}});render();}catch(error){alert(error.message);for(const b of controls.children)b.disabled=false;}});controls.append(action);
+ }
+ panel.append(controls);app.append(panel);
+ }
+ }catch(error){if(current===revision)app.append(el('p',error.message));}
 }
 async function myAccount(current){
  if(!account)return gate();
@@ -67,7 +116,7 @@ async function myAccount(current){
  choice.value=availability;const feedback=status();
  availabilityPanel.append(field('Minha disponibilidade',choice),el('small','Escolha se deseja compartilhar sua presença nesta sessão. A opção inicial é offline.'),feedback);
  choice.onchange=async()=>{choice.disabled=true;const previous=availability;availability=choice.value;try{const result=await sendPresence();feedback.textContent=result?'Estado confirmado: '+statusLabels[result.state]:'Sessão alterada.';}catch(error){availability=previous;choice.value=previous;feedback.textContent=error.message;}finally{choice.disabled=false;}};
- app.append(availabilityPanel);
+ app.append(availabilityPanel,link('Contas bloqueadas','#bloqueios'));
  const area=el('section',undefined,'cards');app.append(area);
  try{const {items}=await api('/me/listings');if(current!==revision)return;
  if(!items.length)area.append(el('p','Você não tem anúncios ativos.'));
@@ -76,7 +125,7 @@ async function myAccount(current){
 }
 async function moderation(current){
  if(!account?.moderator){app.append(el('p','Acesso administrativo negado.'));return;}
- app.append(el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
+ app.append(link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
  const grid=el('section',undefined,'cards');app.append(grid);
  try{
   const {items}=await api('/admin/listings');if(current!==revision)return;
@@ -130,7 +179,7 @@ async function classifieds(category,current){
  const feedback=status();app.append(feedback);
  let items=[],loading=false;
  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
- function filter(){grid.replaceChildren();for(const item of items){if(state.value&&state.value!==item.state)continue;if(!normalize(item.city).includes(normalize(city.value)))continue;if(!normalize(item.title+' '+item.description).includes(normalize(search.value)))continue;grid.append(listingCard(item));}if(!grid.childElementCount)grid.append(el('p','Nenhum anúncio aprovado encontrado.'));}
+ function filter(){grid.replaceChildren();for(const item of items){if(state.value&&state.value!==item.state)continue;if(!normalize(item.city).includes(normalize(city.value)))continue;if(!normalize(item.title+' '+item.description).includes(normalize(search.value)))continue;grid.append(listingCard(item,false,true));}if(!grid.childElementCount)grid.append(el('p','Nenhum anúncio aprovado encontrado.'));}
  state.onchange=city.oninput=search.oninput=filter;
  grid.append(el('p','Carregando anúncios...'));
  async function refresh(){
@@ -150,6 +199,9 @@ function render(){
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
  if(route==='moderacao'){moderation(current);return;}
+ if(route==='denuncias'){reports(current);return;}
+ if(route==='bloqueios'){blocks(current);return;}
+ if(/^denunciar\/[a-f0-9-]{36}$/.test(route)){reportForm(route.split('/')[1]);return;}
  if(route==='novo'||route.startsWith('novo/')){createListing(route.split('/')[1]);return;}
  const category=categories.find(c=>c.id===route);
  if(!category){app.append(el('p','Página não encontrada.'));return;}

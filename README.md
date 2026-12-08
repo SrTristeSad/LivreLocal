@@ -60,3 +60,17 @@ Uma imagem opcional por anúncio nas categorias habilitadas. O navegador envia J
 A foto fica vinculada ao anúncio em SQLite. GET /api/listings/:id/photo retorna somente anúncios aprovados válidos ou imagens válidas autorizadas ao proprietário ou moderador (pendentes). As listas retornam has_photo sem carregar o binário. O ambiente de teste remove o registro da foto por chave estrangeira quando o anúncio é removido. Isso não equivale a eliminação física garantida de cópias, backups ou dados residuais. Antes de produção são necessários política de retenção, preservação de evidências, controles de abuso, revisão de segurança do decodificador e moderação de imagens. Não habilita publicação de nudez ou categorias de encontros.
 
 A versão de Sharp está fixada no package.json; ainda não há lockfile. Execute npm install antes de iniciar ou testar.
+
+## Denúncias e bloqueios (desenvolvimento local)
+
+Contas autenticadas podem denunciar ou bloquear anúncios de outras contas. Bloqueios são por conta, bilaterais na consulta autenticada de classificados e fotografias; não tornam anúncios públicos invisíveis a visitantes anônimos. A página Minha conta permite revogar bloqueios. O futuro chat deverá aplicar a mesma regra.
+
+Denúncias registram motivo, descrição opcional e cópia do anúncio e foto para análise restrita. A cópia não depende da validade do anúncio; a rotina de expiração não remove evidências. A fila prioriza suspeita de menores e imagens sem consentimento. Moderadores sem conflito de interesse podem retirar o anúncio ou encerrar a denúncia. Há deduplicação por denunciante/anúncio e limite de 20 denúncias por conta/dia. Os dados de denúncia não são públicos. O sistema não envia notificações externas nem aplica suspensão de contas automaticamente.
+
+Antes de produção: definir política de retenção e acesso a evidências, protocolo de resposta urgente e encaminhamento legal, revisão de segurança e privacidade, moderação operacional, mecanismos antiabuso e verificação de idade. A área adulta permanece desativada.
+
+- POST /api/listings/:id/report (reason, detail opcional)
+- POST /api/listings/:id/block
+- GET /api/me/blocks; DELETE /api/me/blocks/:id
+- GET /api/admin/reports; GET /api/admin/reports/:id/photo
+- POST /api/admin/reports/:id (decision: removed ou dismissed)

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'no
 import { promisify } from 'node:util';
 import {createPresence} from './presence.mjs';
 import {normalizePhoto} from './photos.mjs';
+import {isBlocked,blockListing,reportListing,reviewReport} from './safety.mjs';
 const derive = promisify(scrypt);
 const DAY = 86400000;
 const categories = new Set(['amizades', 'companhia', 'hobbies']);
@@ -119,11 +120,49 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         return json(res,200,{state:presence.get(session.account_id)});
       }
       if(path==='/api/me' && method==='GET') return json(res,200,{account:requireAccount(req,now)});
+      const safetyRoute=path.match(/^\/api\/listings\/([a-f0-9-]{36})\/(report|block)$/);
+      if(safetyRoute&&method==='POST'){
+        const user=requireAccount(req,now);
+        if(safetyRoute[2]==='block')return json(res,200,{id:blockListing(db,user.id,safetyRoute[1],now)});
+        const input=await body(req);
+        requireAccount(req,clock());
+        const result=reportListing(db,user.id,safetyRoute[1],input,clock());
+        return json(res,result.duplicate?200:201,result);
+      }
+      if(path==='/api/me/blocks'&&method==='GET'){
+        const user=requireAccount(req,now);
+        return json(res,200,{items:db.prepare('SELECT id,created_at FROM blocks WHERE owner_id=? ORDER BY created_at DESC').all(user.id)});
+      }
+      const unblock=path.match(/^\/api\/me\/blocks\/([a-f0-9-]{36})$/);
+      if(unblock&&method==='DELETE'){
+        const user=requireAccount(req,now);
+        if(!db.prepare('DELETE FROM blocks WHERE id=? AND owner_id=?').run(unblock[1],user.id).changes)throw fail(404,'Bloqueio não encontrado.');
+        return json(res,200,{ok:true});
+      }
+      if(path==='/api/admin/reports'&&method==='GET'){
+        const user=requireModerator(req,now);
+        const items=db.prepare("SELECT id,reason,detail,snapshot,created_at,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=listing_reports.id) AS has_photo FROM listing_reports WHERE status='pending' AND reporter_id<>? AND target_id<>? ORDER BY CASE WHEN reason IN ('minor','nonconsensual') THEN 0 ELSE 1 END,created_at LIMIT 100").all(user.id,user.id);
+        return json(res,200,{items:items.map(item=>({...item,snapshot:JSON.parse(item.snapshot)}))});
+      }
+      const reportRoute=path.match(/^\/api\/admin\/reports\/([a-f0-9-]{36})(\/photo)?$/);
+      if(reportRoute&&method==='GET'&&reportRoute[2]){
+        const user=requireModerator(req,now);
+        const photo=db.prepare("SELECT p.jpeg FROM report_photos p JOIN listing_reports r ON r.id=p.report_id WHERE r.id=? AND r.status='pending' AND r.reporter_id<>? AND r.target_id<>?").get(reportRoute[1],user.id,user.id);
+        if(!photo)throw fail(404,'Evidência não encontrada.');
+        res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':photo.jpeg.length,'Cross-Origin-Resource-Policy':'same-origin'});
+        return res.end(photo.jpeg);
+      }
+      if(reportRoute&&method==='POST'&&!reportRoute[2]){
+        requireModerator(req,now);const input=await body(req);
+        const user=requireModerator(req,clock());
+        reviewReport(db,user.id,reportRoute[1],input.decision,clock());
+        return json(res,200,{ok:true});
+      }
       const photoRoute=path.match(/^\/api\/listings\/([a-f0-9-]{36})\/photo$/);
       if(photoRoute&&method==='GET'){
         const user=account(req,now);
         const photo=db.prepare("SELECT p.jpeg,l.account_id,l.moderation,l.category FROM listing_photos p JOIN listings l ON l.id=p.listing_id WHERE l.id=? AND l.expires_at>? AND l.category IN ('amizades','companhia','hobbies')").get(photoRoute[1],now);
-        if(!photo||!(photo.moderation==='approved'||user?.id===photo.account_id||(user?.moderator&&photo.moderation==='pending')))throw fail(404,'Foto não encontrada.');
+        if(!photo||isBlocked(db,user?.id,photo.account_id)||!(photo.moderation==='approved'||user?.id===photo.account_id||(user?.moderator&&photo.moderation==='pending')))throw fail(404,'Foto não encontrada.');
         res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':photo.jpeg.length,'Cross-Origin-Resource-Policy':'same-origin'});
         return res.end(photo.jpeg);
       }
@@ -149,8 +188,12 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         const category=new URL(req.url,'http://localhost').searchParams.get('category');
         if(category&&!categories.has(category))throw fail(403,'Categoria indisponível.');
         const sql="SELECT id,account_id,category,title,description,state,city,created_at,expires_at,EXISTS(SELECT 1 FROM listing_photos p WHERE p.listing_id=listings.id) AS has_photo FROM listings WHERE expires_at>? AND moderation='approved' AND category IN ('amizades','companhia','hobbies')";
-        const items=category?db.prepare(sql+" AND category=? ORDER BY created_at DESC LIMIT 100").all(now,category):db.prepare(sql+" ORDER BY created_at DESC LIMIT 100").all(now);
-        return json(res,200,{items:items.map(({account_id,...item})=>({...item,presence:presence.get(account_id)}))});
+        const user=account(req,now);
+        const filters=[];const args=[now];
+        if(category){filters.push('category=?');args.push(category);}
+        if(user){filters.push('NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner_id=? AND b.target_id=listings.account_id) OR (b.target_id=? AND b.owner_id=listings.account_id))');args.push(user.id,user.id);}
+        const items=db.prepare(sql+(filters.length?' AND '+filters.join(' AND '):'')+" ORDER BY created_at DESC LIMIT 100").all(...args);
+        return json(res,200,{items:items.map(({account_id,...item})=>({...item,presence:presence.get(account_id),own:account_id===user?.id}))});
       }
       if(path==='/api/me/listings' && method==='GET'){
         const user=requireAccount(req,now);
