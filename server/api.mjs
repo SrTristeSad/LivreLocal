@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import {createPresence} from './presence.mjs';
+import {normalizePhoto} from './photos.mjs';
 const derive = promisify(scrypt);
 const DAY = 86400000;
 const categories = new Set(['amizades', 'companhia', 'hobbies']);
@@ -14,12 +15,12 @@ function json(res, status, data) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify(data));
 }
-async function body(req) {
+async function body(req, maxBytes=16384) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw fail(415, 'Use JSON.');
   let size = 0; const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 16384) throw fail(413, 'Conteúdo muito grande.');
+    if (size > maxBytes) throw fail(413, 'Conteúdo muito grande.');
     chunks.push(chunk);
   }
   try {
@@ -42,6 +43,7 @@ function cookieToken(req) {
 export function makeApi(db, {clock=Date.now, secureCookies=false,presence=createPresence({clock})}={}) {
   const buckets = new Map();
   let activeAuth = 0;
+  let activeUploads = 0;
   function limit(req, now) {
     const key = req.socket.remoteAddress || 'unknown';
     for (const [k,v] of buckets) if (v.until <= now) buckets.delete(k);
@@ -117,9 +119,17 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         return json(res,200,{state:presence.get(session.account_id)});
       }
       if(path==='/api/me' && method==='GET') return json(res,200,{account:requireAccount(req,now)});
+      const photoRoute=path.match(/^\/api\/listings\/([a-f0-9-]{36})\/photo$/);
+      if(photoRoute&&method==='GET'){
+        const user=account(req,now);
+        const photo=db.prepare("SELECT p.jpeg,l.account_id,l.moderation,l.category FROM listing_photos p JOIN listings l ON l.id=p.listing_id WHERE l.id=? AND l.expires_at>? AND l.category IN ('amizades','companhia','hobbies')").get(photoRoute[1],now);
+        if(!photo||!(photo.moderation==='approved'||user?.id===photo.account_id||(user?.moderator&&photo.moderation==='pending')))throw fail(404,'Foto não encontrada.');
+        res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':photo.jpeg.length,'Cross-Origin-Resource-Policy':'same-origin'});
+        return res.end(photo.jpeg);
+      }
       if(path==='/api/admin/listings' && method==='GET'){
         requireModerator(req,now);
-        const items=db.prepare("SELECT id,category,title,description,state,city,created_at,expires_at,moderation FROM listings WHERE expires_at>? AND moderation='pending' ORDER BY created_at,id LIMIT 100").all(now);
+        const items=db.prepare("SELECT id,category,title,description,state,city,created_at,expires_at,moderation,EXISTS(SELECT 1 FROM listing_photos p WHERE p.listing_id=listings.id) AS has_photo FROM listings WHERE expires_at>? AND moderation='pending' ORDER BY created_at,id LIMIT 100").all(now);
         return json(res,200,{items});
       }
       const review=path.match(/^\/api\/admin\/listings\/([a-f0-9-]{36})$/);
@@ -138,25 +148,39 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
       if(path==='/api/listings' && method==='GET'){
         const category=new URL(req.url,'http://localhost').searchParams.get('category');
         if(category&&!categories.has(category))throw fail(403,'Categoria indisponível.');
-        const sql="SELECT id,account_id,category,title,description,state,city,created_at,expires_at FROM listings WHERE expires_at>? AND moderation='approved' AND category IN ('amizades','companhia','hobbies')";
+        const sql="SELECT id,account_id,category,title,description,state,city,created_at,expires_at,EXISTS(SELECT 1 FROM listing_photos p WHERE p.listing_id=listings.id) AS has_photo FROM listings WHERE expires_at>? AND moderation='approved' AND category IN ('amizades','companhia','hobbies')";
         const items=category?db.prepare(sql+" AND category=? ORDER BY created_at DESC LIMIT 100").all(now,category):db.prepare(sql+" ORDER BY created_at DESC LIMIT 100").all(now);
         return json(res,200,{items:items.map(({account_id,...item})=>({...item,presence:presence.get(account_id)}))});
       }
       if(path==='/api/me/listings' && method==='GET'){
         const user=requireAccount(req,now);
-        return json(res,200,{items:db.prepare('SELECT id,category,title,description,state,city,created_at,expires_at,moderation FROM listings WHERE account_id=? AND expires_at>? ORDER BY created_at DESC').all(user.id,now)});
+        return json(res,200,{items:db.prepare('SELECT id,category,title,description,state,city,created_at,expires_at,moderation,EXISTS(SELECT 1 FROM listing_photos p WHERE p.listing_id=listings.id) AS has_photo FROM listings WHERE account_id=? AND expires_at>? ORDER BY created_at DESC').all(user.id,now)});
       }
       if(path==='/api/listings' && method==='POST'){
-        const user=requireAccount(req,now);const input=await body(req);
+        const user=requireAccount(req,now);
+        if(activeUploads>=3)throw fail(429,'Aguarde e tente novamente.');
+        activeUploads++;
+        try {
+        const input=await body(req,3*1024*1024);
         if(!categories.has(input.category)) throw fail(403,'Categoria indisponível até a integração de segurança.');
         const title=clean(input.title,100),description=clean(input.description,1000),state=clean(input.state,2).toUpperCase(),city=clean(input.city,100);
         const hours=input.hours;
         if(!title||!description||!city||!new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')).has(state)||![6,24,72,168].includes(hours)) throw fail(400,'Dados do anúncio inválidos.');
         const exists=db.prepare('SELECT id FROM listings WHERE account_id=? AND expires_at>?').get(user.id,now);
         if(exists)throw fail(409,'Já existe um anúncio ativo nesta conta.');
-        const id=randomUUID();const expires=now+hours*3600000;
-        db.prepare('INSERT INTO listings(id,account_id,category,title,description,state,city,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)').run(id,user.id,input.category,title,description,state,city,now,expires);
-        return json(res,201,{id,expires_at:expires,moderation:'pending'});
+        const photo=input.photo===undefined||input.photo===null?null:await normalizePhoto(input.photo);
+        const createdAt=clock();const currentUser=requireAccount(req,createdAt);
+        if(currentUser.id!==user.id)throw fail(401,'Sessão alterada.');
+        const id=randomUUID();const expires=createdAt+hours*3600000;
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          if(db.prepare('SELECT id FROM listings WHERE account_id=? AND expires_at>?').get(user.id,createdAt))throw fail(409,'Já existe um anúncio ativo nesta conta.');
+          db.prepare('INSERT INTO listings(id,account_id,category,title,description,state,city,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)').run(id,user.id,input.category,title,description,state,city,createdAt,expires);
+          if(photo)db.prepare('INSERT INTO listing_photos VALUES (?,?)').run(id,photo);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+        return json(res,201,{id,expires_at:expires,moderation:'pending',has_photo:!!photo});
+        }finally{activeUploads--;}
       }
       const match=path.match(/^\/api\/listings\/([a-f0-9-]{36})$/);
       if(match&&method==='DELETE'){

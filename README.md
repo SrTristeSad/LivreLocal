@@ -4,9 +4,10 @@ Classificados pessoais temporários e comunidade.
 
 ## Teste local
 
-Node.js 22.13 ou superior. Sem dependências externas.
+Node.js 22.13 ou superior. Instale a dependência de processamento de imagens Sharp.
 
 ```sh
+npm install
 npm start
 npm test
 ```
@@ -28,7 +29,7 @@ Requisições de escrita exigem Origin da própria aplicação. Sessões de 7 di
 
 Somente amizades, companhia e hobbies aceitam criação de anúncios de teste. Todo anúncio entra em moderação pendente. A revisão humana pode aprovar ou rejeitar anúncios das categorias habilitadas. No ambiente de teste, anúncios e sessões vencidos são removidos na inicialização e a cada minuto; o registro mínimo da decisão de moderação é separado do anúncio. Não há política de retenção de produção nem mecanismo de preservação de evidências implementado.
 
-Não publicar em produção. Faltam verificação de idade, validação de e-mail, moderação operacional, denúncias, política de retenção, HTTPS, controles de abuso distribuídos, recuperação de conta, integração da comunidade e mensagens, fotos e revisão de segurança. Área adulta e categorias de encontros permanecem sem publicação real.
+Não publicar em produção. Faltam verificação de idade, validação de e-mail, moderação operacional, denúncias, política de retenção, HTTPS, controles de abuso distribuídos, recuperação de conta, integração da comunidade e mensagens, revisão de segurança e proteção operacional dos uploads. Área adulta e categorias de encontros permanecem sem publicação real.
 
 ## Moderação local
 
@@ -51,3 +52,11 @@ A página Minha conta permite optar por disponível, indisponível ou ocultar pr
 
 - POST /api/me/presence: sessão autenticada; JSON com state (available, busy ou offline).
 - GET /api/listings: inclui presence nos anúncios públicos.
+
+## Fotos dos anúncios
+
+Uma imagem opcional por anúncio nas categorias habilitadas. O navegador envia JPEG, PNG ou WebP estático de até 2 MB. O servidor verifica formato, limita a 16 megapixels, redimensiona para até 960 pixels por lado, corrige orientação e recodifica em JPEG sem copiar metadados EXIF. O arquivo original não é armazenado como foto do anúncio. Há limite de três requisições de criação simultâneas. Não há análise automática de conteúdo; o moderador precisa revisar cada anúncio e foto.
+
+A foto fica vinculada ao anúncio em SQLite. GET /api/listings/:id/photo retorna somente anúncios aprovados válidos ou imagens válidas autorizadas ao proprietário ou moderador (pendentes). As listas retornam has_photo sem carregar o binário. O ambiente de teste remove o registro da foto por chave estrangeira quando o anúncio é removido. Isso não equivale a eliminação física garantida de cópias, backups ou dados residuais. Antes de produção são necessários política de retenção, preservação de evidências, controles de abuso, revisão de segurança do decodificador e moderação de imagens. Não habilita publicação de nudez ou categorias de encontros.
+
+A versão de Sharp está fixada no package.json; ainda não há lockfile. Execute npm install antes de iniciar ou testar.

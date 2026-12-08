@@ -10,5 +10,8 @@
     "start": "node server/index.mjs",
     "test": "node --test",
     "moderator": "node server/moderator-cli.mjs"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
   }
 }

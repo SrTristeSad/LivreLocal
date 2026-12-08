@@ -48,6 +48,9 @@ function auth(mode){
 function gate(){app.append(el('p','Entre na sua conta para continuar.'),link('Entrar','#entrar','primary'));}
 function listingCard(item,own=false){
  const card=el('article',undefined,'card');const photo=el('div',undefined,'photo');card.append(photo,el('h2',item.title),el('small',item.city+' · '+item.state),el('p',item.description),el('small','Válido até '+new Date(item.expires_at).toLocaleString('pt-BR')));
+ if(item.has_photo){
+ const image=el('img');image.alt='Foto do anúncio';image.loading='lazy';image.decoding='async';image.src='/api/listings/'+encodeURIComponent(item.id)+'/photo';image.onerror=()=>image.remove();photo.append(image);
+ }
  if(Object.hasOwn(statusLabels,item.presence)){
  const indicator=el('span',undefined,'status '+item.presence);
  indicator.setAttribute('aria-hidden','true');photo.append(indicator);
@@ -93,15 +96,26 @@ async function moderation(current){
   }
  }catch(error){if(current===revision)grid.append(el('p',error.message));}
 }
+function readPhoto(file){
+ if(!file)return Promise.resolve(undefined);
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>2*1024*1024)return Promise.reject(Error('Use JPEG, PNG ou WebP de até 2 MB.'));
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+  reader.onerror=()=>reject(Error('Não foi possível ler a foto.'));
+  reader.readAsDataURL(file);
+ });
+}
 function createListing(categoryId){
  if(!account)return gate();
  const form=el('form',undefined,'panel form');const category=select(categories.filter(c=>enabled.has(c.id)).map(c=>[c.id,c.title]),'Categoria');
  if(enabled.has(categoryId))category.value=categoryId;
  const title=input('text',100),city=input('text',100),desc=el('textarea');desc.maxLength=1000;desc.required=true;desc.rows=5;
  const state=select([['','Selecione'],...ufs],'Estado');state.required=true;
+ const photo=el('input');photo.type='file';photo.accept='image/jpeg,image/png,image/webp';
  const hours=select([[6,'6 horas'],[24,'24 horas'],[72,'3 dias'],[168,'7 dias']],'Validade');hours.value='24';
- form.append(el('h1','Criar anúncio'),field('Categoria',category),field('Título',title),field('Estado',state),field('Cidade',city),field('Descrição',desc),field('Validade',hours),el('small','Seu anúncio ficará pendente de moderação. Fotos e publicação pública ainda não estão habilitadas.'));
- formButton(form,'Enviar para análise',async()=>{await api('/listings',{method:'POST',data:{category:category.value,title:title.value,description:desc.value,state:state.value,city:city.value,hours:Number(hours.value)}});location.hash='conta';},status());app.append(form);
+ form.append(el('h1','Criar anúncio'),field('Categoria',category),field('Título',title),field('Estado',state),field('Cidade',city),field('Descrição',desc),field('Foto opcional (até 2 MB)',photo),field('Validade',hours),el('small','Envie somente imagens autorizadas, sem nudez ou conteúdo sexual. A foto e o anúncio serão revisados antes de aparecerem publicamente.'));
+ formButton(form,'Enviar para análise',async()=>{await api('/listings',{method:'POST',data:{category:category.value,title:title.value,description:desc.value,state:state.value,city:city.value,hours:Number(hours.value),photo:await readPhoto(photo.files[0])}});location.hash='conta';},status());app.append(form);
 }
 async function classifieds(category,current){
  if(!enabled.has(category.id)){app.append(el('p','Categoria em desenvolvimento. A publicação estará disponível após a integração dos controles de segurança e maioridade.'));return;}

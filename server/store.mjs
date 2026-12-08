@@ -21,6 +21,10 @@ export function openStore(path = ':memory:') {
       state TEXT NOT NULL, city TEXT NOT NULL, created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL, moderation TEXT NOT NULL DEFAULT 'pending'
     );
+    CREATE TABLE IF NOT EXISTS listing_photos (
+      listing_id TEXT PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+      jpeg BLOB NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS moderators (
       account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
     );
