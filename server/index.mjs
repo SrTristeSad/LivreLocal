@@ -2,15 +2,19 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {categories} from '../shared/categories.mjs';
+import {openStore} from './store.mjs';
+import {makeApi} from './api.mjs';
 const assets = {'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
 const types = {'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
-export function makeServer(){
- return createServer(async(req,res)=>{
+export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false}={}){
+ const db=openStore(dbPath);const api=makeApi(db,{clock,secureCookies});
+ const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   res.setHeader('Cache-Control','no-store');
-  const path = (req.url || '/').split('?')[0];
+  const path=(req.url||'/').split('?')[0];
+  if(path.startsWith('/api/')&&!['/api/health','/api/categories'].includes(path))return api(req,res,path);
   if(req.method!=='GET'){res.writeHead(405,{Allow:'GET'});return res.end();}
   if(path==='/api/health'||path==='/api/categories'){
    res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
@@ -22,5 +26,9 @@ export function makeServer(){
    res.writeHead(200,{'Content-Type':types[path]});res.end(body);
   }catch{res.writeHead(500);res.end('Erro interno');}
  });
+ server.requestTimeout=15000;
+ const timer=setInterval(()=>{db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(clock());},60000);
+ timer.unref();server.once('close',()=>{clearInterval(timer);db.close();});
+ return server;
 }
-if(process.argv[1]===fileURLToPath(import.meta.url)) makeServer().listen(Number(process.env.PORT||3000),'127.0.0.1',()=>console.log('LivreLocal: http://127.0.0.1:'+ (process.env.PORT||3000)));
+if(process.argv[1]===fileURLToPath(import.meta.url))makeServer({dbPath:process.env.DB_PATH||'data/livrelocal.sqlite'}).listen(Number(process.env.PORT||3000),'127.0.0.1',()=>console.log('LivreLocal: http://127.0.0.1:'+(process.env.PORT||3000)));
