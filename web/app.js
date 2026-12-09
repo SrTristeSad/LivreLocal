@@ -305,8 +305,12 @@ function stickerArt(id){
  art.append(el('span',value?.emoji||'?', 'sticker-emoji'),el('strong',value?.label||'Figurinha indisponível'));
  return art;
 }
+function messagePreview(item){
+ if(!item)return 'Mensagem original indisponível';
+ return item.kind==='photo'?'📷 Foto':item.kind==='sticker'?'Figurinha · '+(stickers[item.sticker]?.label||''):String(item.text||'Mensagem').replace(/\s+/g,' ').slice(0,160);
+}
 function chatIcon(name){
- const paths={doublecheck:'m2 12 4 4L17 5M10 15l2 2L23 6',attach:'M21 11.5l-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5l-10 10a2 2 0 0 1-3-3l9-9',smile:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 10h.01M16 10h.01M8 15a5 5 0 0 0 8 0',sticker:'M21 12v-6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6l9-9Zm0 0h-6a3 3 0 0 0-3 3v6',back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
+ const paths={reply:'M9 10H5l5-5M5 10l5 5M5 10h8a6 6 0 0 1 6 6v3',doublecheck:'m2 12 4 4L17 5M10 15l2 2L23 6',attach:'M21 11.5l-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5l-10 10a2 2 0 0 1-3-3l9-9',smile:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 10h.01M16 10h.01M8 15a5 5 0 0 0 8 0',sticker:'M21 12v-6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6l9-9Zm0 0h-6a3 3 0 0 0-3 3v6',back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');p.setAttribute('d',paths[name]||paths.chat);svg.append(p);return svg;
 }
@@ -401,9 +405,52 @@ async function chatScreen(id,current){
  attachments.append(attach,emojiButton,stickerButton,file);
  form.append(attachments,text,send);feedback.classList.add('chat-feedback');
  const note=el('small','Teste local • sem criptografia ponta a ponta','chat-note');
- shell.append(top,history,feedback,picker,form,note);app.append(shell);
+ const replyBar=el('div',undefined,'chat-reply-bar');replyBar.hidden=true;
+ shell.append(top,history,feedback,picker,replyBar,form,note);app.append(shell);
  let chat=null,busy=false,clearing=false,sending=false,lastSignature=null,initial=true;
- let pickerMode='';
+ let pickerMode='',replyTarget=null,actionDialog=null;
+ function clearReply(){replyTarget=null;replyBar.hidden=true;replyBar.replaceChildren();}
+ function chooseReply(item){
+  if(chat?.status!=='accepted'||!active())return;
+  replyTarget={id:item.id,direction:item.direction};replyBar.hidden=false;
+  const detail=el('div');detail.append(el('strong','Respondendo a '+(item.direction==='outgoing'?'você':chat.label)),el('span',messagePreview(item)));
+  const cancel=button('×',clearReply);cancel.setAttribute('aria-label','Cancelar resposta');replyBar.replaceChildren(detail,cancel);text.focus();
+ }
+ async function forwardMessage(item,dialog){
+  if(!active()||sending||clearing||busy)return;
+  const targets=await api('/conversations');if(!active()||!dialog.isConnected)return;
+  const choices=targets.items.filter(t=>t.status==='accepted'&&t.id!==id);
+  const picker=select(choices.map(t=>[t.id,t.label]),'Conversa de destino');const feedback=status();
+  dialog.replaceChildren(el('h2','Encaminhar mensagem'),el('p',messagePreview(item)),el('small','O destinatário receberá uma nova mensagem, sem nome ou referência do contato original.'));
+  if(!choices.length){dialog.append(el('p','Nenhuma outra conversa autorizada.'),button('Voltar',()=>dialog.close()));return;}
+  const submit=button('Encaminhar',async()=>{
+   if(!active()||sending||clearing||busy)return;
+   const target=choices.find(t=>t.id===picker.value);if(!target)return;
+   if(!confirm('Encaminhar para '+target.label+'?'))return;
+   sending=true;syncControls();submit.disabled=true;
+   try{
+    const payload=item.kind==='sticker'?{kind:'sticker',sticker:item.sticker}:{kind:'text',text:item.text};
+    const copy={id:crypto.randomUUID(),account:user,conversation:target.id,label:target.label,direction:'outgoing',sender_name:target.self_label||'Você',...payload,forwarded:true,created_at:Date.now(),status:'pending'};
+    await saveLocal([copy]);if(!active())return;
+    const receipt=await api('/conversations/'+target.id+'/messages',{method:'POST',data:{id:copy.id,...payload,forwarded:true}});
+    await saveLocal([{...copy,status:'queued',created_at:receipt.created_at}]);
+    if(active()){dialog.close();feedback.textContent='Encaminhada para '+target.label+'.';}
+   }catch(error){feedback.textContent=error.message+' Se a mensagem ficou pendente, tente reenviar na conversa de destino.';submit.disabled=false;}
+   finally{sending=false;if(active())syncControls();}
+  });
+  dialog.append(field('Destino',picker),submit,button('Cancelar',()=>dialog.close()),feedback);
+ }
+ function openMessageActions(item){
+  if(!active()||actionDialog?.open)return;
+  const dialog=el('dialog',undefined,'chat-action-dialog');actionDialog=dialog;
+  dialog.append(el('h2','Opções da mensagem'),el('p',messagePreview(item),'action-preview'));
+  if(chat?.status==='accepted')dialog.append(button('Responder',()=>{dialog.close();chooseReply(item);}));
+  if((item.kind||'text')==='text')dialog.append(button('Copiar texto',async()=>{
+   try{await navigator.clipboard.writeText(item.text||'');dialog.close();feedback.textContent='Texto copiado.';}catch{const copy=el('textarea');copy.value=item.text||'';copy.readOnly=true;dialog.append(copy);copy.select();}
+  }));
+  if(['text','sticker'].includes(item.kind||'text'))dialog.append(button('Encaminhar',async()=>{try{await forwardMessage(item,dialog);}catch(error){dialog.append(el('p',error.message,'feedback'));}}));
+  dialog.append(button('Cancelar',()=>dialog.close()));dialog.addEventListener('close',()=>{dialog.remove();if(actionDialog===dialog)actionDialog=null;});shell.append(dialog);dialog.showModal();
+ }
  function syncControls(){const enabled=chat?.status==='accepted'&&!sending&&!clearing&&!busy;send.disabled=!enabled||!text.value.trim();text.disabled=chat?.status!=='accepted';for(const b of [attach,emojiButton,stickerButton])b.disabled=!enabled;for(const b of picker.querySelectorAll('button'))b.disabled=!enabled;}
  function togglePicker(mode){
   if(pickerMode===mode&&!picker.hidden){picker.hidden=true;pickerMode='';return;}
@@ -435,15 +482,28 @@ async function chatScreen(id,current){
  async function showHistory(){
   const rows=await localMessages(user,id);if(!active())return;
   if(!chat&&rows.length){heading.textContent=rows[rows.length-1].label||'Conversa privada';setChatAvatar(peerAvatar,heading.textContent,null);}
-  const signature=JSON.stringify([chat?.status,chat?.label,chat?.self_label,chat?.avatar_url,chat?.self_avatar_url,rows.map(r=>[r.id,r.direction,r.status,r.created_at,r.kind,r.text,r.sticker,r.photo?.length])]);if(signature===lastSignature)return;lastSignature=signature;
+  const signature=JSON.stringify([chat?.status,chat?.label,chat?.self_label,chat?.avatar_url,chat?.self_avatar_url,rows.map(r=>[r.id,r.direction,r.status,r.created_at,r.kind,r.text,r.sticker,r.photo?.length,r.reply_to,r.forwarded])]);if(signature===lastSignature)return;lastSignature=signature;
   const stick=initial||history.scrollHeight-history.scrollTop-history.clientHeight<90;const previous=history.scrollTop;
   history.replaceChildren();
   if(!rows.length)history.append(messageEmpty('Comece a conversa','As mensagens desta conversa ficarão neste navegador.'));
+  const originalMessages=new Map(rows.map(r=>[r.direction+':'+r.id,r]));
   let day='',previousDirection=null;
   for(const item of rows){
    const date=new Date(item.created_at),nextDay=date.toLocaleDateString('pt-BR');
    if(nextDay!==day){history.append(el('div',nextDay,'chat-day'));day=nextDay;previousDirection=null;}
    const outgoing=item.direction==='outgoing',bubble=el('article',undefined,'chat-bubble '+(outgoing?'sent':'received')),meta=el('div',undefined,'chat-meta');
+   if(item.forwarded)bubble.append(el('small','↪ Encaminhada','chat-forwarded'));
+   if(item.reply_to){
+    const originalDirection=outgoing?item.reply_to.direction:(item.reply_to.direction==='outgoing'?'incoming':'outgoing');
+    const original=originalMessages.get(originalDirection+':'+item.reply_to.id);
+    const quote=button('',()=>{
+     const target=document.getElementById('msg-'+originalDirection+'-'+item.reply_to.id);
+     if(target){target.scrollIntoView({block:'center',behavior:'smooth'});target.classList.add('chat-highlight');target.focus({preventScroll:true});}
+    });
+    quote.className='chat-quote';quote.disabled=!original;
+    quote.append(el('strong',original?(originalDirection==='outgoing'?'Você':chat?.label||original.sender_name||'Contato'):'Resposta'),el('span',messagePreview(original)));
+    bubble.append(quote);
+   }
    if(item.kind==='photo'&&typeof item.photo==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(item.photo)&&item.photo.length<=Math.ceil(1024*1024/3)*4){
     const image=el('img');image.className='chat-photo';image.src='data:image/jpeg;base64,'+item.photo;image.alt='Foto enviada na conversa';image.loading='lazy';image.decoding='async';
     const preview=button('',()=>{const dialog=el('dialog',undefined,'chat-image-dialog'),full=el('img');full.src=image.src;full.alt=image.alt;dialog.append(full,button('Fechar',()=>dialog.close()));dialog.addEventListener('close',()=>dialog.remove());shell.append(dialog);dialog.showModal();});
@@ -452,6 +512,7 @@ async function chatScreen(id,current){
    else bubble.append(el('p',item.text||'Mensagem indisponível'));
    meta.append(el('small',date.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})));
    if(outgoing){const indicator=el('span',undefined,'chat-receipt');indicator.title=item.status==='delivered'?'Recebida e armazenada pelo dispositivo destinatário (não indica leitura)':item.status==='queued'?'Aceita pelo servidor, não significa entregue':'Pendente de envio';indicator.setAttribute('aria-label',indicator.title);indicator.classList.toggle('delivered',item.status==='delivered');indicator.append(chatIcon(item.status==='delivered'?'doublecheck':item.status==='queued'?'check':'clock'));meta.append(indicator);}
+   const messageMenu=iconButton('more','Opções desta mensagem',()=>openMessageActions(item));messageMenu.classList.add('chat-message-menu');meta.append(messageMenu);
    bubble.append(meta);
    if(item.status==='pending'&&outgoing&&chat?.status==='accepted'){
     bubble.append(button('Tentar novamente',async()=>{if(sending||clearing||busy||!active())return;sending=true;syncControls();try{await transmit(item);await showHistory();}catch(error){feedback.textContent=error.message;}finally{sending=false;syncControls();}}));
@@ -459,6 +520,7 @@ async function chatScreen(id,current){
    const sender=outgoing?(chat?.self_label||item.sender_name||'Você'):(chat?.label||item.sender_name||item.label||'Pessoa');
    const groupStart=previousDirection!==item.direction;
    const messageRow=el('div',undefined,'chat-message-row '+(outgoing?'sent':'received')+(groupStart?' group-start':''));
+   messageRow.id='msg-'+item.direction+'-'+item.id;messageRow.tabIndex=-1;
    const column=el('div',undefined,'chat-message-column');
    if(groupStart)column.append(el('span',sender,'chat-sender-name'));
    column.append(bubble);
@@ -470,7 +532,7 @@ async function chatScreen(id,current){
  }
  async function transmit(item){
   if(!active())return;
-  const result=await api(route+'/messages',{method:'POST',data:{id:item.id,kind:item.kind||'text',text:item.text,photo:item.photo,sticker:item.sticker}});
+  const result=await api(route+'/messages',{method:'POST',data:{id:item.id,kind:item.kind||'text',text:item.text,photo:item.photo,sticker:item.sticker,reply_to:item.reply_to,forwarded:item.forwarded}});
   await saveLocal([{...item,...(result.photo?{photo:result.photo}:{}),status:'queued',created_at:result.created_at}]);
  }
  async function refresh(){
@@ -495,8 +557,8 @@ async function chatScreen(id,current){
   if(!active()||(!alreadySending&&sending)||busy||clearing||chat?.status!=='accepted')return;
   sending=true;syncControls();
   try{
-   const item={id:crypto.randomUUID(),account:user,conversation:id,label:chat.label,direction:'outgoing',sender_name:chat.self_label||'Você',...content,created_at:Date.now(),status:'pending'};
-   await saveLocal([item]);if(content.kind==='text')text.value='';await showHistory();history.scrollTop=history.scrollHeight;await transmit(item);feedback.textContent='';
+   const item={id:crypto.randomUUID(),account:user,conversation:id,label:chat.label,direction:'outgoing',sender_name:chat.self_label||'Você',...content,...(replyTarget?{reply_to:{...replyTarget}}:{}),created_at:Date.now(),status:'pending'};
+   await saveLocal([item]);clearReply();if(content.kind==='text')text.value='';await showHistory();history.scrollTop=history.scrollHeight;await transmit(item);feedback.textContent='';
   }catch(error){feedback.textContent=error.message;}
   finally{sending=false;if(active()){syncControls();try{await showHistory();}catch(error){feedback.textContent=error.message;}text.focus();}}
  }

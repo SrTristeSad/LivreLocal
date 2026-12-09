@@ -51,6 +51,16 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
    if(!Buffer.isBuffer(preparedPhoto)||preparedPhoto.length>1024*1024||!preparedPhoto.length)throw fail(400,'Foto inválida ou maior que 1 MB após compressão.');
    content={kind,photo:preparedPhoto.toString('base64')};
   }else throw fail(400,'Tipo de mensagem inválido.');
+  if(input.reply_to!==undefined&&input.reply_to!==null){
+   const reply=input.reply_to;
+   if(typeof reply!=='object'||Array.isArray(reply)||typeof reply.id!=='string'||!UUID.test(reply.id)||!['incoming','outgoing'].includes(reply.direction))throw fail(400,'Referência de resposta inválida.');
+   content.reply_to={id:reply.id,direction:reply.direction};
+  }
+  if(input.forwarded!==undefined&&typeof input.forwarded!=='boolean')throw fail(400,'Indicador de encaminhamento inválido.');
+  if(input.forwarded){
+   if(kind==='photo'||content.reply_to)throw fail(400,'Encaminhamento indisponível para este conteúdo.');
+   content.forwarded=true;
+  }
   const encoded=JSON.stringify(content),hash=digest(encoded);
   const now=clock(),row=eligible(conversation,user,now);
   if(typeof input.id!=='string'||!UUID.test(input.id))throw fail(400,'Mensagem inválida.');
