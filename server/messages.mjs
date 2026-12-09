@@ -1,6 +1,7 @@
 import {randomBytes,createCipheriv,createDecipheriv,createHash} from 'node:crypto';
 import {isBlocked} from './safety.mjs';
 import {normalizePhoto} from './photos.mjs';
+import {validateVoice} from './voice.mjs';
 import {stickers} from '../web/stickers.js';
 
 const DAY=86400000;
@@ -47,6 +48,8 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   }else if(kind==='sticker'){
    if(typeof input.sticker!=='string'||!Object.hasOwn(stickers,input.sticker))throw fail(400,'Figurinha inválida.');
    content={kind,sticker:input.sticker};
+  }else if(kind==='voice'){
+   content={kind,...validateVoice(input.audio)};
   }else if(kind==='photo'){
    if(!Buffer.isBuffer(preparedPhoto)||preparedPhoto.length>1024*1024||!preparedPhoto.length)throw fail(400,'Foto inválida ou maior que 1 MB após compressão.');
    content={kind,photo:preparedPhoto.toString('base64')};
@@ -58,7 +61,7 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   }
   if(input.forwarded!==undefined&&typeof input.forwarded!=='boolean')throw fail(400,'Indicador de encaminhamento inválido.');
   if(input.forwarded){
-   if(kind==='photo'||content.reply_to)throw fail(400,'Encaminhamento indisponível para este conteúdo.');
+   if(!['text','sticker'].includes(kind)||content.reply_to)throw fail(400,'Encaminhamento indisponível para este conteúdo.');
    content.forwarded=true;
   }
   const encoded=JSON.stringify(content),hash=digest(encoded);
