@@ -51,7 +51,7 @@ async function pollInbox(){
  try{const data=await api('/conversations/inbox');if(epoch!==inboxEpoch||account?.id!==id)return;
   if(soundBaseline&&data.items.some(i=>i.pending>(inboxCounts.get(i.id)||0)))chime();soundBaseline=true;
   inboxTotal=data.total;inboxCounts=new Map(data.items.map(i=>[i.id,i.pending]));updateInboxBadges();
- }catch{}finally{if(epoch===inboxEpoch)inboxBusy=false;}
+ }catch(error){if(error.status===401&&epoch===inboxEpoch&&account?.id===id)expireLocalSession();}finally{if(epoch===inboxEpoch)inboxBusy=false;}
 }
 function stopInbox(){disableMessageSound();clearInterval(inboxTimer);inboxTimer=null;inboxEpoch++;inboxBusy=false;inboxCounts=new Map();inboxTotal=0;updateInboxBadges();}
 function startInbox(){stopInbox();inboxTimer=setInterval(pollInbox,8000);pollInbox();}
@@ -85,6 +85,10 @@ async function api(path,{method='GET',data,signal}={}){
  const value=await res.json();if(!res.ok)throw Object.assign(Error(value.error||'Falha na comunicação.'),{status:res.status});return value;
 }
 async function refreshAccount(){try{account=(await api('/me')).account;}catch(error){if(error.status===401)account=null;else throw error;}updateNav();if(account)startPresence();}
+function expireLocalSession(){
+ disposeChat();stopPresence();account=null;updateNav();location.hash='entrar';render();
+ const warning=el('p','Sua sessão foi encerrada ou expirou. Entre novamente.','session-warning');app.prepend(warning);
+}
 function updateNav(){
  nav.replaceChildren();
  if(account){nav.append(link('Minha conta','#conta'));if(account.moderator)nav.append(link('Moderação','#moderacao'));const logout=button('Sair',async()=>{logout.disabled=true;try{disposeChat();stopPresence();await presenceQueue.catch(()=>{});await api('/auth/logout',{method:'POST'});account=null;updateNav();location.hash='inicio';render();}catch(error){alert(error.message);}finally{logout.disabled=false;}});nav.append(logout);}
@@ -166,6 +170,40 @@ async function reports(current){
  }
  }catch(error){if(current===revision)app.append(el('p',error.message));}
 }
+async function connectedDevices(current){
+ if(!account)return gate();
+ const user=account.id,active=()=>current===revision&&account?.id===user;
+ const shell=el('section',undefined,'device-shell'),header=el('div',undefined,'device-header'),feedback=status();
+ header.append(link('‹ Minha conta','#conta'),el('h1','Dispositivos conectados'),el('p','Revise e encerre acessos à sua conta. Os nomes são estimados pelo navegador, não identificam fisicamente os aparelhos.'));
+ const list=el('div',undefined,'device-list');shell.append(header,list,feedback);app.append(shell);
+ try{
+  const {items}=await api('/me/sessions');if(!active())return;
+  const stamp=value=>value==null?'Não registrado':new Date(value).toLocaleString('pt-BR');
+  for(const item of items){
+   const row=el('article',undefined,'device-row'),symbol=el('div',undefined,'device-icon'),info=el('div',undefined,'device-info');
+   symbol.append(chatIcon('device'));
+   const title=el('div',undefined,'device-title');title.append(el('strong',item.label));if(item.current)title.append(el('span','Este acesso','device-current'));
+   info.append(title,el('small','Início: '+stamp(item.created_at)),el('small','Última atividade: '+stamp(item.last_seen)),el('small','Expira: '+stamp(item.expires_at)));
+   row.append(symbol,info);
+   if(!item.current){const remove=button('Desconectar',async()=>{
+    if(!active()||!confirm('Encerrar este acesso? O dispositivo precisará entrar novamente.'))return;
+    remove.disabled=true;
+    try{await api('/me/sessions/'+item.id,{method:'DELETE'});if(active())render();}
+    catch(error){feedback.textContent=error.message;remove.disabled=false;}
+   });remove.className='device-revoke';row.append(remove);}
+   list.append(row);
+  }
+  if(items.some(item=>!item.current)){
+   const all=button('Desconectar todos os outros acessos',async()=>{
+    if(!active()||!confirm('Encerrar todos os outros acessos e manter apenas este?'))return;
+    all.disabled=true;
+    try{await api('/me/sessions/others',{method:'DELETE'});if(active())render();}
+    catch(error){feedback.textContent=error.message;all.disabled=false;}
+   });all.className='device-revoke-all';shell.append(all);
+  }
+  shell.append(el('small','Desconectar não apaga mensagens já armazenadas em outro dispositivo. Última atividade é aproximada; sessões expiram em até sete dias.'));
+ }catch(error){if(active()){if(error.status===401)expireLocalSession();else feedback.textContent=error.message;}}
+}
 async function myAccount(current){
  if(!account)return gate();
  app.append(el('h1','Minha conta'),el('p',account.email),el('small','ID da conta: '+account.id),link('Criar anúncio','#novo','primary'),el('h2','Meus anúncios'));
@@ -179,7 +217,7 @@ async function myAccount(current){
  identityForm.append(el('h2','Nome nas conversas'),field('Nome de exibição',name),el('small','Aparece para seus contatos. Não é necessário usar seu nome civil. A foto vem de seu anúncio aprovado e ativo.'));
  const nameFeedback=status();
  formButton(identityForm,'Salvar nome',async()=>{const result=await api('/me/name',{method:'POST',data:{display_name:name.value}});account.display_name=result.display_name;name.value=result.display_name||'';nameFeedback.textContent='Nome salvo.';},nameFeedback);
- app.append(identityForm,availabilityPanel,link('Contas bloqueadas','#bloqueios'));
+ app.append(identityForm,availabilityPanel,link('Dispositivos conectados','#dispositivos'),link('Contas bloqueadas','#bloqueios'));
  const area=el('section',undefined,'cards');app.append(area);
  try{const {items}=await api('/me/listings');if(current!==revision)return;
  if(!items.length)area.append(el('p','Você não tem anúncios ativos.'));
@@ -374,7 +412,7 @@ function messagePreview(item){
  return item.kind==='voice'?'🎙 Áudio':item.kind==='photo'?'📷 Foto':item.kind==='sticker'?'Figurinha · '+(stickers[item.sticker]?.label||''):String(item.text||'Mensagem').replace(/\s+/g,' ').slice(0,160);
 }
 function chatIcon(name){
- const paths={play:'m8 5 12 7-12 7Z',pause:'M9 5v14M15 5v14',mic:'M12 19v3m-4 0h8M5 10v2a7 7 0 0 0 14 0v-2M15 5v7a3 3 0 0 1-6 0V5a3 3 0 0 1 6 0Z',reply:'M9 10H5l5-5M5 10l5 5M5 10h8a6 6 0 0 1 6 6v3',doublecheck:'m2 12 4 4L17 5M10 15l2 2L23 6',attach:'M21 11.5l-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5l-10 10a2 2 0 0 1-3-3l9-9',smile:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 10h.01M16 10h.01M8 15a5 5 0 0 0 8 0',sticker:'M21 12v-6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6l9-9Zm0 0h-6a3 3 0 0 0-3 3v6',back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
+ const paths={device:'M4 3h16v13H4zM2 20h20M9 16v4m6-4v4',play:'m8 5 12 7-12 7Z',pause:'M9 5v14M15 5v14',mic:'M12 19v3m-4 0h8M5 10v2a7 7 0 0 0 14 0v-2M15 5v7a3 3 0 0 1-6 0V5a3 3 0 0 1 6 0Z',reply:'M9 10H5l5-5M5 10l5 5M5 10h8a6 6 0 0 1 6 6v3',doublecheck:'m2 12 4 4L17 5M10 15l2 2L23 6',attach:'M21 11.5l-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5l-10 10a2 2 0 0 1-3-3l9-9',smile:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 10h.01M16 10h.01M8 15a5 5 0 0 0 8 0',sticker:'M21 12v-6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6l9-9Zm0 0h-6a3 3 0 0 0-3 3v6',back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');p.setAttribute('d',paths[name]||paths.chat);svg.append(p);return svg;
 }
@@ -780,6 +818,7 @@ function render(){
  if(!messaging)app.append(link('‹ Início','#inicio'));
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
+ if(route==='dispositivos'){connectedDevices(current);return;}
  if(route==='historico-chat'){chatArchive(current);return;}
  if(/^chat\/[a-f0-9-]{36}$/.test(route)){chatScreen(route.split('/')[1],current);return;}
  if(route==='moderacao'){moderation(current);return;}

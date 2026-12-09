@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import {createPresence} from './presence.mjs';
+import {recordSession,touchSession,listSessions,revokeSession,revokeOthers} from './session-devices.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {makeCommunity} from './community.mjs';
 import {makeConversations} from './conversations.mjs';
@@ -61,7 +62,9 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   function account(req, now) {
     const token = cookieToken(req);
     if (!token) return null;
-    return db.prepare('SELECT a.id,a.email,EXISTS(SELECT 1 FROM moderators m WHERE m.account_id=a.id) AS moderator FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>?').get(sha(token),now) || null;
+    const user=db.prepare('SELECT a.id,a.email,EXISTS(SELECT 1 FROM moderators m WHERE m.account_id=a.id) AS moderator FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>?').get(sha(token),now) || null;
+    if(user)touchSession(db,sha(token),req.headers['user-agent'],now);
+    return user;
   }
   function requireAccount(req, now) {
     const user = account(req,now);
@@ -76,9 +79,19 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   function setCookie(res, token, age) {
     res.setHeader('Set-Cookie','ll_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(secureCookies?'; Secure':''));
   }
-  function session(res, id, now) {
-    const token = randomBytes(32).toString('hex');
-    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(sha(token),id,now+7*DAY);
+  function session(req,res,id,now) {
+    const token=randomBytes(32).toString('hex'),hash=sha(token);
+    const previous=cookieToken(req),old=previous?sha(previous):null;
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      if(old)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(old);
+      db.prepare('DELETE FROM sessions WHERE account_id=? AND expires_at<=?').run(id,now);
+      if(db.prepare('SELECT count(*) AS n FROM sessions WHERE account_id=? AND expires_at>?').get(id,now).n>=20)throw fail(409,'Limite de sessões atingido. Encerre uma sessão em um dispositivo conectado.');
+      db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash,id,now+7*DAY);
+      recordSession(db,hash,req.headers['user-agent'],now);
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+    if(old)presence.remove(old);
     setCookie(res,token,7*86400);
   }
   const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json});
@@ -110,17 +123,30 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
             const id=randomUUID();
             try {db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,email,hash,now);}
             catch (error) {if(String(error.code).startsWith('ERR_SQLITE') && String(error.message).includes('UNIQUE')) throw fail(409,'Não foi possível cadastrar esta conta.');throw error;}
-            session(res,id,now);return json(res,201,{id,email,moderator:false,display_name:null});
+            session(req,res,id,clock());return json(res,201,{id,email,moderator:false,display_name:null});
           }
           const user=db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
           const ok=await checkPassword(input.password,user?.password_hash || ('0'.repeat(32)+':'+ '0'.repeat(128)));
           if(!user || !ok) throw fail(401,'Credenciais inválidas.');
-          session(res,user.id,now);return json(res,200,{id:user.id,email:user.email,display_name:displayName(db,user.id),moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
+          session(req,res,user.id,clock());return json(res,200,{id:user.id,email:user.email,display_name:displayName(db,user.id),moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
         } finally {activeAuth--;}
       }
       if(path==='/api/auth/logout' && method==='POST'){
         const token=cookieToken(req);if(token){const key=sha(token);db.prepare('DELETE FROM sessions WHERE token_hash=?').run(key);presence.remove(key);}
         setCookie(res,'',0);return json(res,200,{ok:true});
+      }
+      if(path==='/api/me/sessions'&&method==='GET'){
+        const user=requireAccount(req,now);
+        return json(res,200,{items:listSessions(db,user.id,sha(cookieToken(req)),now)});
+      }
+      if(path==='/api/me/sessions/others'&&method==='DELETE'){
+        const user=requireAccount(req,now);
+        return json(res,200,revokeOthers(db,user.id,sha(cookieToken(req)),presence));
+      }
+      const deviceRoute=path.match(/^\/api\/me\/sessions\/([a-f0-9-]{36})$/);
+      if(deviceRoute&&method==='DELETE'){
+        const user=requireAccount(req,now);
+        return json(res,200,revokeSession(db,user.id,sha(cookieToken(req)),deviceRoute[1],now,presence));
       }
       if(path==='/api/me/presence' && method==='POST'){
         requireAccount(req,now);
@@ -193,7 +219,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
       }
       const review=path.match(/^\/api\/admin\/listings\/([a-f0-9-]{36})$/);
       if(review&&method==='POST'){
-        const user=requireModerator(req,now);const input=await body(req);
+        requireModerator(req,now);const input=await body(req);const user=requireModerator(req,clock());
         if(!['approved','rejected'].includes(input.decision))throw fail(400,'Decisão inválida.');
         db.exec('BEGIN IMMEDIATE');
         try {

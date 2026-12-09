@@ -19,6 +19,12 @@ export function openStore(path = ':memory:') {
       token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS session_devices (
+      token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+      id TEXT UNIQUE NOT NULL, label TEXT NOT NULL,
+      created_at INTEGER, last_seen INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id,expires_at);
     CREATE TABLE IF NOT EXISTS listings (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       category TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
