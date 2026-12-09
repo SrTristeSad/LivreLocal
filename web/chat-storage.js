@@ -36,11 +36,27 @@ export async function localMessages(account,conversation){
  return (await read('byConversation',[account,conversation])).sort((a,b)=>a.created_at-b.created_at||a.id.localeCompare(b.id));
 }
 export async function localThreads(account){
- const items=await read('byAccount',account),groups=new Map();
- for(const item of items){
-  if(!groups.has(item.conversation)||groups.get(item.conversation).created_at<item.created_at)groups.set(item.conversation,{id:item.conversation,label:item.label,created_at:item.created_at});
- }
- return [...groups.values()].sort((a,b)=>b.created_at-a.created_at);
+ const db=await database();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('messages','readonly'),groups=new Map();
+  const req=tx.objectStore('messages').index('byAccount').openCursor(IDBKeyRange.only(account));
+  req.onsuccess=()=>{
+   const cursor=req.result;if(!cursor)return;
+   const item=cursor.value,old=groups.get(item.conversation);
+   if(!old||old.created_at<item.created_at)groups.set(item.conversation,{id:item.conversation,label:item.label,created_at:item.created_at,direction:item.direction,kind:item.kind||'text',text:(item.text||'').slice(0,120),sticker:item.sticker,status:item.status});
+   cursor.continue();
+  };
+  tx.oncomplete=()=>resolve([...groups.values()].sort((a,b)=>b.created_at-a.created_at));
+  tx.onabort=tx.onerror=()=>reject(tx.error||Error('Falha ao consultar histórico.'));
+ });
+}
+export function applyReceipts(account,conversation,receipts){
+ return write(store=>{
+  for(const receipt of receipts){
+   const req=store.get([account,conversation,'outgoing',receipt.id]);
+   req.onsuccess=()=>{const row=req.result;if(row&&row.status!=='delivered')store.put({...row,status:'delivered',delivered_at:receipt.delivered_at});};
+  }
+ });
 }
 export function clearLocal(account,conversation){
  return write(store=>{

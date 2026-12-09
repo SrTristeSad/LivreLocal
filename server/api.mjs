@@ -92,7 +92,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         const expected = (secureCookies?'https://':'http://')+req.headers.host;
         if (origin !== expected) throw fail(403,'Origem não permitida.');
       }
-      if(/^\/api\/conversations\/[a-f0-9-]{36}\/messages(?:\/ack)?$/.test(path))return await messages(req,res,path);
+      if(path==='/api/conversations/inbox'||/^\/api\/conversations\/[a-f0-9-]{36}\/messages(?:\/(?:ack|receipts))?$/.test(path))return await messages(req,res,path);
       if(path==='/api/conversations'||path.startsWith('/api/conversations/'))return await conversations(req,res,path);
       if(path.startsWith('/api/community/'))return await community(req,res,path);
       if (method==='POST' && ['/api/auth/register','/api/auth/login'].includes(path)) {

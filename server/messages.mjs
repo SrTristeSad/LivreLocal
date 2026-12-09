@@ -88,20 +88,31 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   if(!Array.isArray(ids)||ids.length>50||ids.some(id=>typeof id!=='string'||!UUID.test(id)))throw fail(400,'Confirmação inválida.');
   const set=new Set(ids);let acknowledged=0;
   for(const r of records.values()){
-   if(r.conversation===conversation&&r.recipient===user&&set.has(r.message_id)&&r.payload){r.payload=null;acknowledged++;}
+   if(r.conversation===conversation&&r.recipient===user&&set.has(r.message_id)&&r.payload){r.payload=null;r.delivered_at=now;acknowledged++;}
   }
   return {acknowledged};
  }
- return {send,receive,ack,sweep,authorize:(conversation,user)=>eligible(conversation,user,clock())};
+ function receipts(conversation,user){
+  const now=clock();eligible(conversation,user,now);sweep(now);
+  return [...records.values()].filter(r=>r.conversation===conversation&&r.sender===user&&r.delivered_at!==undefined).map(r=>({id:r.message_id,delivered_at:r.delivered_at}));
+ }
+ function inbox(user){
+  sweep(clock());const counts=new Map();
+  for(const r of records.values())if(r.recipient===user&&r.payload)counts.set(r.conversation,(counts.get(r.conversation)||0)+1);
+  return {total:[...counts.values()].reduce((a,b)=>a+b,0),items:[...counts].map(([id,pending])=>({id,pending}))};
+ }
+ return {send,receive,ack,sweep,receipts,inbox,authorize:(conversation,user)=>eligible(conversation,user,clock())};
 }
 export function makeMessages(queue,{clock,requireAccount,body,json}){
  let activeUploads=0;
  return async function messages(req,res,path){
-  const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages(\/ack)?$/);
+  if(path==='/api/conversations/inbox'&&req.method==='GET')return json(res,200,queue.inbox(requireAccount(req,clock()).id));
+  const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages(\/(?:ack|receipts))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');
   const user=requireAccount(req,clock()).id,conversation=match[1];
+  if(req.method==='GET'&&match[2]==='/receipts')return json(res,200,{items:queue.receipts(conversation,user)});
   if(req.method==='GET'&&!match[2])return json(res,200,{items:queue.receive(conversation,user)});
-  if(req.method==='POST'){
+  if(req.method==='POST'&&match[2]!=='/receipts'){
    queue.authorize(conversation,user);
    if(match[2]){
     const input=await body(req);
