@@ -5,3 +5,5 @@
 .report-image{display:block;max-width:100%;height:auto;margin-top:12px}.card .toolbar{gap:6px;margin:10px 0}.card .toolbar button{padding:7px;font-size:13px}.panel p{overflow-wrap:anywhere;white-space:pre-wrap}
 
 .post p,.community-comment p{white-space:pre-wrap;overflow-wrap:anywhere}.community-comment{padding:12px;border-top:1px solid #393b46;margin-top:8px}.post .toolbar{gap:8px;margin:12px 0}.post .panel{margin:12px 0}
+
+.chat-history{display:flex;flex-direction:column;gap:8px;max-width:720px;padding:16px 0}.chat-bubble{max-width:85%;padding:10px 14px;background:#242630;border-radius:9px;overflow-wrap:anywhere}.chat-bubble p{margin:0 0 6px;white-space:pre-wrap}.chat-bubble.sent{align-self:flex-end;background:#542b40}.chat-bubble.received{align-self:flex-start}.chat-bubble button{display:block;margin-top:6px;font-size:12px;padding:6px}

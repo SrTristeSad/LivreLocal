@@ -4,6 +4,7 @@ import {createPresence} from './presence.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {makeCommunity} from './community.mjs';
 import {makeConversations} from './conversations.mjs';
+import {createMessageQueue,makeMessages} from './messages.mjs';
 import {isBlocked,blockListing,reportListing,reviewReport} from './safety.mjs';
 const derive = promisify(scrypt);
 const DAY = 86400000;
@@ -43,7 +44,7 @@ async function checkPassword(password, hash) {
 function cookieToken(req) {
   return (req.headers.cookie || '').match(/(?:^|;\s*)ll_session=([a-f0-9]{64})(?:;|$)/)?.[1];
 }
-export function makeApi(db, {clock=Date.now, secureCookies=false,presence=createPresence({clock})}={}) {
+export function makeApi(db, {clock=Date.now, secureCookies=false,presence=createPresence({clock}),messageQueue=createMessageQueue(db,{clock})}={}) {
   const buckets = new Map();
   let activeAuth = 0;
   let activeUploads = 0;
@@ -80,6 +81,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   }
   const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json});
   const conversations=makeConversations(db,{clock,presence,requireAccount,body,json});
+  const messages=makeMessages(messageQueue,{clock,requireAccount,body,json});
   return async function api(req,res,path) {
     const method=req.method; const now=clock();
     if (!['GET','POST','DELETE'].includes(method)) return json(res,405,{error:'Método não permitido.'});
@@ -89,6 +91,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         const expected = (secureCookies?'https://':'http://')+req.headers.host;
         if (origin !== expected) throw fail(403,'Origem não permitida.');
       }
+      if(/^\/api\/conversations\/[a-f0-9-]{36}\/messages(?:\/ack)?$/.test(path))return await messages(req,res,path);
       if(path==='/api/conversations'||path.startsWith('/api/conversations/'))return await conversations(req,res,path);
       if(path.startsWith('/api/community/'))return await community(req,res,path);
       if (method==='POST' && ['/api/auth/register','/api/auth/login'].includes(path)) {

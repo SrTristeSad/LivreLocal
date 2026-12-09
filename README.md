@@ -83,10 +83,22 @@ Rotas: GET/POST /api/community/posts; GET /api/community/mine; GET/POST /api/com
 
 ## Conversas privadas — fase 1
 
-A partir de um anúncio aprovado nas categorias habilitadas, uma conta autenticada pode solicitar uma conversa. Não existe envio de texto nesta fase. O destinatário pode aceitar ou recusar, e qualquer participante pode encerrar. Não são expostos e-mails ou IDs de contas na lista de conversas. O rótulo do solicitante é o título de seu próprio anúncio aprovado, quando existir, ou Pessoa interessada; não é uma identidade verificada.
+A partir de um anúncio aprovado nas categorias habilitadas, uma conta autenticada pode solicitar uma conversa. O envio de texto é descrito na fase 2 abaixo. O destinatário pode aceitar ou recusar, e qualquer participante pode encerrar. Não são expostos e-mails ou IDs de contas na lista de conversas. O rótulo do solicitante é o título de seu próprio anúncio aprovado, quando existir, ou Pessoa interessada; não é uma identidade verificada.
 
-Solicitações vencem após 24 horas. Conversas aceitas vencem em 7 dias a partir do aceite. Recusa ou encerramento impedem novo convite para o mesmo par por 24 horas. Limites provisórios: 10 convites por conta/dia e 30 pendentes recebidos. Contas indisponíveis (busy) não recebem novas solicitações; offline pode receber. Bloquear encerra convites e conversas do par; desbloquear não os reabre. A limpeza local remove registros expirados. Faltam entrega de mensagens, criptografia ponta a ponta, histórico local, denúncia de conversas, controles de idade, auditoria e política de retenção de produção.
+Solicitações vencem após 24 horas. Conversas aceitas vencem em 7 dias a partir do aceite. Recusa ou encerramento impedem novo convite para o mesmo par por 24 horas. Limites provisórios: 10 convites por conta/dia e 30 pendentes recebidos. Contas indisponíveis (busy) não recebem novas solicitações; offline pode receber. Bloquear encerra convites e conversas do par; desbloquear não os reabre. A limpeza local remove registros expirados. Faltam criptografia ponta a ponta, denúncia de conversas, controles de idade, auditoria e política de retenção de produção.
 
 - GET /api/conversations
 - POST /api/conversations (listing_id)
 - POST /api/conversations/:id (action: accept, decline, close)
+
+## Conversas privadas — fase 2 (somente teste local)
+
+Mensagens de texto de até 2000 caracteres somente entre participantes de conversa aceita. O servidor usa fila volátil em RAM, com conteúdo cifrado por AES-256-GCM e chave aleatória do processo. O servidor pode decifrar; não é criptografia ponta a ponta nem substitui HTTPS. Não há histórico textual no SQLite. Reiniciar o processo perde mensagens ainda não entregues. Mensagens pendentes expiram em até 24 horas, ou antes se a conversa vencer. Fechamento e bloqueio impedem entrega; manutenção descarta filas inválidas. A confirmação de recebimento apaga o conteúdo cifrado, mantendo temporariamente identificador e hash para deduplicação. Limites: 100 mensagens pendentes por conversa, 30 envios por minuto por conta e 5000 registros globais na fila. Não são garantias de entrega nem de disponibilidade.
+
+O navegador salva o histórico no IndexedDB, separado por ID da conta, conversa e direção. O destinatário confirma somente após gravação local concluída; mensagens repetidas são sobrescritas pelo mesmo ID. O remetente salva antes de enviar e pode repetir o envio com o mesmo ID. O indicador Aceita pelo servidor não significa entrega ou leitura. O histórico pode ser consultado após o vencimento da conversa e apagado localmente. A consulta de mensagens ocorre a cada 5 segundos na conversa aberta. Não há sincronização de histórico entre dispositivos, criptografia do banco local, notificações em segundo plano ou garantia de recuperação de fila após reinício. Pessoas com acesso ao perfil do navegador podem acessar os dados locais.
+
+- GET /api/conversations/:id
+- GET/POST /api/conversations/:id/messages (POST: id UUID, text)
+- POST /api/conversations/:id/messages/ack (ids: até 50 UUIDs)
+
+Antes de habilitar em produção: protocolo de criptografia ponta a ponta auditado, proteção local, HTTPS, denúncias de mensagens com evidência voluntária, política de retenção, verificação de idade, controles de abuso e testes em navegador. Não usar dados reais no protótipo.

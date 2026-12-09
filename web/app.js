@@ -1,3 +1,4 @@
+import {saveLocal,localMessages,localThreads,clearLocal} from '/chat-storage.js';
 const app=document.querySelector('#app');
 const nav=document.querySelector('#account-nav');
 const enabled=new Set(['amizades','companhia','hobbies']);
@@ -262,7 +263,7 @@ async function communityAdmin(current){
 }
 async function privateConversations(current){
  if(!account)return gate();
- app.append(el('small','Solicitações privadas • mensagens de texto ainda não habilitadas.'));
+ app.append(el('small','Solicitações privadas • histórico neste navegador'),link('Histórico local','#historico-chat'));
  const refresh=button('Atualizar',()=>render());app.append(refresh);
  const area=el('section',undefined,'conversation-list');app.append(area);
  const labels={pending:'Aguardando resposta',accepted:'Conversa autorizada',declined:'Recusada',closed:'Encerrada'};
@@ -281,9 +282,86 @@ async function privateConversations(current){
      catch(error){feedback.textContent=error.message;for(const b of controls.children)b.disabled=false;}
     }));
    }
+   if(item.status==='accepted')controls.append(link('Abrir conversa','#chat/'+item.id,'primary'));
    card.append(controls,feedback);area.append(card);
   }
  }catch(error){if(current===revision)area.append(el('p',error.message));}
+}
+async function chatArchive(current){
+ if(!account)return gate();
+ const user=account.id;
+ app.append(el('h1','Histórico neste dispositivo'),link('Voltar às solicitações','#mensagens'));
+ try{
+  const items=await localThreads(user);if(current!==revision||account?.id!==user)return;
+  if(!items.length)app.append(el('p','Nenhuma mensagem armazenada neste navegador.'));
+  for(const item of items){const row=el('article',undefined,'post');row.append(link(item.label||'Conversa','#chat/'+item.id));app.append(row);}
+ }catch(error){if(current===revision)app.append(el('p',error.message));}
+}
+async function chatScreen(id,current){
+ if(!account)return gate();
+ const user=account.id,route='/conversations/'+id;
+ const active=()=>current===revision&&account?.id===user;
+ const heading=el('h1','Conversa privada'),feedback=status(),history=el('section',undefined,'chat-history');
+ const form=el('form',undefined,'panel form'),text=el('textarea');text.required=true;text.maxLength=2000;text.rows=3;
+ const send=el('button','Enviar','primary');send.type='submit';send.disabled=true;
+ form.append(field('Mensagem',text),send);
+ app.append(link('‹ Mensagens','#mensagens'),heading,el('small','Teste local: sem criptografia ponta a ponta. O histórico fica neste perfil do navegador.'),history,feedback,form);
+ let chat=null,busy=false,clearing=false,sending=false;
+ async function showHistory(){
+  const rows=await localMessages(user,id);if(!active())return;
+  history.replaceChildren();
+  if(!rows.length)history.append(el('p','Nenhuma mensagem local.'));
+  for(const item of rows){
+   const bubble=el('article',undefined,'chat-bubble '+(item.direction==='outgoing'?'sent':'received'));
+   bubble.append(el('p',item.text),el('small',new Date(item.created_at).toLocaleString('pt-BR')+(item.direction==='outgoing'?' · '+(item.status==='queued'?'Aceita pelo servidor':'Pendente de envio'):'')));
+   if(item.status==='pending'&&item.direction==='outgoing'&&chat?.status==='accepted'){
+    bubble.append(button('Tentar enviar',async()=>{if(sending||clearing||!active())return;sending=true;try{await transmit(item);await showHistory();}catch(error){feedback.textContent=error.message;}finally{sending=false;}}));
+   }
+   history.append(bubble);
+  }
+ }
+ async function transmit(item){
+  if(!active())return;
+  const result=await api(route+'/messages',{method:'POST',data:{id:item.id,text:item.text}});
+  await saveLocal([{...item,status:'queued',created_at:result.created_at}]);
+ }
+ async function refresh(){
+  if(!active()||busy||clearing||sending)return;busy=true;
+  try{
+   chat=await api(route);if(!active())return;
+   heading.textContent=chat.label;
+   send.disabled=chat.status!=='accepted';
+   if(chat.status!=='accepted'){feedback.textContent='Conversa indisponível para novas mensagens.';await showHistory();return;}
+   const {items}=await api(route+'/messages');if(!active())return;
+   if(items.length){
+    await saveLocal(items.map(item=>({...item,account:user,conversation:id,label:chat.label,direction:'incoming',status:'received'})));
+    if(!active())return;
+    await api(route+'/messages/ack',{method:'POST',data:{ids:items.map(item=>item.id)}});
+   }
+   if(active()){feedback.textContent='';await showHistory();}
+  }catch(error){
+   if(active()){send.disabled=true;feedback.textContent=error.status===404?'Conversa encerrada ou expirada. Histórico local disponível.':error.message;try{await showHistory();}catch{}}
+  }finally{busy=false;}
+ }
+ form.onsubmit=async event=>{
+  event.preventDefault();if(!active()||sending||clearing||!chat||chat.status!=='accepted')return;
+  const value=text.value.trim();if(!value)return;
+  sending=true;send.disabled=true;
+  try{
+   const item={id:crypto.randomUUID(),account:user,conversation:id,label:chat.label,direction:'outgoing',text:value,created_at:Date.now(),status:'pending'};
+   await saveLocal([item]);text.value='';await transmit(item);feedback.textContent='';
+  }catch(error){feedback.textContent=error.message;}
+  finally{sending=false;if(active()){send.disabled=chat?.status!=='accepted';try{await showHistory();}catch(error){feedback.textContent=error.message;}}}
+ };
+ app.append(button('Apagar histórico deste dispositivo',async()=>{
+  if(busy||sending||clearing||!active())return;
+  if(!confirm('Apagar as mensagens locais? Mensagens ainda pendentes no servidor podem aparecer novamente.'))return;
+  clearing=true;try{await clearLocal(user,id);await showHistory();feedback.textContent='Histórico local apagado.';}catch(error){feedback.textContent=error.message;}finally{clearing=false;}
+ }));
+ try{await showHistory();}catch(error){feedback.textContent=error.message;}
+ if(!active())return;
+ listingTimer=setInterval(()=>{if(!document.hidden)refresh();},5000);
+ await refresh();
 }
 function render(){
  const current=++revision;clearInterval(listingTimer);listingTimer=null;app.replaceChildren();
@@ -292,6 +370,8 @@ function render(){
  app.append(link('‹ Início','#inicio'));
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
+ if(route==='historico-chat'){chatArchive(current);return;}
+ if(/^chat\/[a-f0-9-]{36}$/.test(route)){chatScreen(route.split('/')[1],current);return;}
  if(route==='moderacao'){moderation(current);return;}
  if(route==='meus-posts'){myCommunity(current);return;}
  if(route==='moderacao-mural'){communityAdmin(current);return;}

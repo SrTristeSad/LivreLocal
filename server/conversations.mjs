@@ -43,6 +43,11 @@ export function makeConversations(db,{clock,presence,requireAccount,body,json}){
   }
   const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})$/);
   if(!match)throw fail(404,'Rota não encontrada.');
+  if(method==='GET'){
+   const row=participant(db,match[1],user,now);
+   if(isBlocked(db,row.sender_id,row.recipient_id))throw fail(404,'Conversa indisponível.');
+   return json(res,200,dto(row,user));
+  }
   if(method==='POST'){
    const input=await body(req),stamp=clock();
    if(requireAccount(req,stamp).id!==user)throw fail(401,'Sessão alterada.');

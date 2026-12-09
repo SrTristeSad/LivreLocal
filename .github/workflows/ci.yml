@@ -11,4 +11,5 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: node --check web/app.js && node --check web/chat-storage.js
       - run: npm test
