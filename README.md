@@ -102,3 +102,7 @@ O navegador salva o histórico no IndexedDB, separado por ID da conta, conversa 
 - POST /api/conversations/:id/messages/ack (ids: até 50 UUIDs)
 
 Antes de habilitar em produção: protocolo de criptografia ponta a ponta auditado, proteção local, HTTPS, denúncias de mensagens com evidência voluntária, política de retenção, verificação de idade, controles de abuso e testes em navegador. Não usar dados reais no protótipo.
+
+### Interface de mensagens
+
+Área exclusiva de mensagens com abas de conversas, solicitações e encerradas; histórico separado; cabeçalho, menu de ações, bolhas com agrupamento por dia e compositor fixo dentro do painel. Layout responsivo sem modificar a página inicial dos classificados. O ícone de confirmação indica aceitação pelo servidor, não leitura nem entrega. Enter envia e Shift+Enter quebra linha. Ainda requer teste visual em navegadores e dispositivos reais.

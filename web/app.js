@@ -261,64 +261,104 @@ async function communityAdmin(current){
   }catch(error){if(current===revision)section.append(el('p',error.message));}
  }
 }
+function chatIcon(name){
+ const paths={back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');p.setAttribute('d',paths[name]||paths.chat);svg.append(p);return svg;
+}
+function iconButton(name,label,action){
+ const b=button('',action);b.className='msg-icon';b.title=label;b.setAttribute('aria-label',label);b.append(chatIcon(name));return b;
+}
+function chatAvatar(){const avatar=el('div',undefined,'msg-avatar');avatar.append(chatIcon('person'));return avatar;}
+function chatBack(href,label){const a=link('',href,'msg-icon');a.setAttribute('aria-label',label);a.title=label;a.append(chatIcon('back'));return a;}
+function messageEmpty(title,description){
+ const empty=el('div',undefined,'msg-empty');const symbol=el('span',undefined,'msg-empty-symbol');symbol.append(chatIcon('chat'));empty.append(symbol,el('strong',title),el('p',description));return empty;
+}
 async function privateConversations(current){
  if(!account)return gate();
- app.append(el('small','Solicitações privadas • histórico neste navegador'),link('Histórico local','#historico-chat'));
- const refresh=button('Atualizar',()=>render());app.append(refresh);
- const area=el('section',undefined,'conversation-list');app.append(area);
+ const shell=el('section',undefined,'messages-shell'),top=el('div',undefined,'messages-top'),copy=el('div',undefined,'msg-heading');
+ copy.append(el('h1','Mensagens'),el('small','Conversas e solicitações'));
+ const actions=el('div',undefined,'msg-actions');
+ const archive=link('Histórico','#historico-chat','msg-text-link');archive.prepend(chatIcon('archive'));
+ actions.append(archive,iconButton('refresh','Atualizar conversas',()=>render()));
+ top.append(chatBack('#inicio','Voltar ao início'),copy,actions);
+ const tabs=el('div',undefined,'msg-tabs'),area=el('section',undefined,'conversation-list');shell.append(top,tabs,area);app.append(shell);
  const labels={pending:'Aguardando resposta',accepted:'Conversa autorizada',declined:'Recusada',closed:'Encerrada'};
  try{
   const {items}=await api('/conversations');if(current!==revision)return;
-  if(!items.length)area.append(el('p','Nenhuma solicitação ativa. Use Conversar em um anúncio para começar.'));
-  for(const item of items){
-   const card=el('article',undefined,'post');
-   card.append(el('h2',item.label),el('small',item.direction==='incoming'?'Solicitação recebida':'Solicitação enviada'),el('p',labels[item.status]),el('small','Anúncio: '+item.context),el('p','Válido até '+new Date(item.expires_at).toLocaleString('pt-BR')));
-   const controls=el('div',undefined,'toolbar');const feedback=status();
-   const actions=item.status==='pending'?(item.direction==='incoming'?[['accept','Aceitar'],['decline','Recusar']]:[['close','Cancelar']]):item.status==='accepted'?[['close','Encerrar conversa']]:[];
-   for(const [action,label] of actions){
-    controls.append(button(label,async()=>{
-     for(const b of controls.children)b.disabled=true;
-     try{await api('/conversations/'+item.id,{method:'POST',data:{action}});if(current===revision)render();}
-     catch(error){feedback.textContent=error.message;for(const b of controls.children)b.disabled=false;}
-    }));
+  const groups=[['accepted','Conversas',items.filter(i=>i.status==='accepted')],['pending','Solicitações',items.filter(i=>i.status==='pending')],['closed','Encerradas',items.filter(i=>['closed','declined'].includes(i.status))]];
+  function draw(key){
+   area.replaceChildren();const group=groups.find(g=>g[0]===key);
+   for(const b of tabs.children){const selected=b.dataset.tab===key;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));}
+   if(!group[2].length){area.append(messageEmpty(key==='accepted'?'Nenhuma conversa ainda':key==='pending'?'Nenhuma solicitação':'Nenhuma conversa encerrada',key==='accepted'?'Escolha Conversar em um anúncio para iniciar.':'Quando houver novidades, elas aparecerão aqui.'));return;}
+   for(const item of group[2]){
+    const row=el('article',undefined,'msg-thread'),info=el('div',undefined,'msg-thread-info'),meta=el('div',undefined,'msg-thread-meta');
+    info.append(el('strong',item.label),el('span',labels[item.status]));meta.append(el('small',new Date(item.created_at).toLocaleDateString('pt-BR')));
+    const tools=el('div',undefined,'msg-thread-actions'),feedback=status();
+    const choices=item.status==='pending'?(item.direction==='incoming'?[['accept','Aceitar'],['decline','Recusar']]:[['close','Cancelar']]):[];
+    for(const [action,label] of choices){
+     const b=button(label,async()=>{for(const c of tools.children)c.disabled=true;try{await api('/conversations/'+item.id,{method:'POST',data:{action}});if(current===revision)render();}catch(error){feedback.textContent=error.message;for(const c of tools.children)c.disabled=false;}});
+     b.className=action==='accept'?'msg-action-accent':'msg-action-neutral';tools.append(b);
+    }
+    if(item.status==='accepted'){const open=link('Abrir','#chat/'+item.id,'msg-open');open.setAttribute('aria-label','Abrir conversa com '+item.label);meta.append(open);}
+    else if(item.status==='pending')info.append(el('small',item.direction==='incoming'?'Recebida':'Enviada'));
+    row.append(chatAvatar(),info,meta);if(choices.length)row.append(tools);row.append(feedback);area.append(row);
    }
-   if(item.status==='accepted')controls.append(link('Abrir conversa','#chat/'+item.id,'primary'));
-   card.append(controls,feedback);area.append(card);
   }
- }catch(error){if(current===revision)area.append(el('p',error.message));}
+  for(const [key,title,list] of groups){const b=button(title+' ('+list.length+')',()=>draw(key));b.dataset.tab=key;tabs.append(b);}
+  draw(groups[0][2].length?'accepted':groups[1][2].length?'pending':'accepted');
+ }catch(error){area.append(el('p',error.message,'feedback'));}
 }
 async function chatArchive(current){
  if(!account)return gate();
- const user=account.id;
- app.append(el('h1','Histórico neste dispositivo'),link('Voltar às solicitações','#mensagens'));
+ const user=account.id,shell=el('section',undefined,'messages-shell'),top=el('div',undefined,'messages-top'),copy=el('div',undefined,'msg-heading'),area=el('section',undefined,'conversation-list');
+ copy.append(el('h1','Histórico local'),el('small','Somente neste navegador'));top.append(chatBack('#mensagens','Voltar às mensagens'),copy);shell.append(top,area);app.append(shell);
  try{
   const items=await localThreads(user);if(current!==revision||account?.id!==user)return;
-  if(!items.length)app.append(el('p','Nenhuma mensagem armazenada neste navegador.'));
-  for(const item of items){const row=el('article',undefined,'post');row.append(link(item.label||'Conversa','#chat/'+item.id));app.append(row);}
- }catch(error){if(current===revision)app.append(el('p',error.message));}
+  if(!items.length)area.append(messageEmpty('Nenhuma mensagem local','As conversas armazenadas neste navegador aparecerão aqui.'));
+  for(const item of items){const row=el('article',undefined,'msg-thread'),info=el('div',undefined,'msg-thread-info');info.append(el('strong',item.label||'Conversa'),el('small',new Date(item.created_at).toLocaleDateString('pt-BR')));row.append(chatAvatar(),info,link('Abrir','#chat/'+item.id,'msg-open'));area.append(row);}
+ }catch(error){if(current===revision)area.append(el('p',error.message,'feedback'));}
 }
 async function chatScreen(id,current){
  if(!account)return gate();
  const user=account.id,route='/conversations/'+id;
  const active=()=>current===revision&&account?.id===user;
- const heading=el('h1','Conversa privada'),feedback=status(),history=el('section',undefined,'chat-history');
- const form=el('form',undefined,'panel form'),text=el('textarea');text.required=true;text.maxLength=2000;text.rows=3;
- const send=el('button','Enviar','primary');send.type='submit';send.disabled=true;
- form.append(field('Mensagem',text),send);
- app.append(link('‹ Mensagens','#mensagens'),heading,el('small','Teste local: sem criptografia ponta a ponta. O histórico fica neste perfil do navegador.'),history,feedback,form);
- let chat=null,busy=false,clearing=false,sending=false;
+ const shell=el('section',undefined,'messages-shell chat-shell'),top=el('div',undefined,'messages-top'),copy=el('div',undefined,'msg-heading');
+ const heading=el('h1','Conversa privada'),subtitle=el('small','Carregando conversa…'),feedback=status(),history=el('section',undefined,'chat-history');
+ history.setAttribute('aria-label','Histórico de mensagens');history.tabIndex=0;
+ const menu=el('details',undefined,'msg-menu'),summary=el('summary');summary.setAttribute('aria-label','Opções da conversa');summary.title='Opções da conversa';summary.append(chatIcon('more'));menu.append(summary);
+ const options=el('div',undefined,'msg-menu-options');menu.append(options);
+ copy.append(heading,subtitle);top.append(chatBack('#mensagens','Voltar às mensagens'),chatAvatar(),copy,menu);
+ const form=el('form',undefined,'chat-composer'),text=el('textarea');text.required=true;text.maxLength=2000;text.rows=1;text.placeholder='Escreva uma mensagem…';text.setAttribute('aria-label','Mensagem');
+ const send=el('button',undefined,'msg-send');send.type='submit';send.disabled=true;send.setAttribute('aria-label','Enviar mensagem');send.title='Enviar mensagem';send.append(chatIcon('send'));
+ form.append(text,send);feedback.classList.add('chat-feedback');
+ const note=el('small','Teste local • sem criptografia ponta a ponta','chat-note');
+ shell.append(top,history,feedback,form,note);app.append(shell);
+ let chat=null,busy=false,clearing=false,sending=false,lastSignature=null,initial=true;
+ function syncControls(){const enabled=chat?.status==='accepted'&&!sending&&!clearing&&!busy;send.disabled=!enabled||!text.value.trim();text.disabled=chat?.status!=='accepted';}
+ text.addEventListener('input',syncControls);
+ text.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!send.disabled){event.preventDefault();form.requestSubmit();}});
  async function showHistory(){
   const rows=await localMessages(user,id);if(!active())return;
+  if(!chat&&rows.length)heading.textContent=rows[rows.length-1].label||'Conversa privada';
+  const signature=JSON.stringify([chat?.status,rows.map(r=>[r.id,r.direction,r.status,r.created_at,r.text])]);if(signature===lastSignature)return;lastSignature=signature;
+  const stick=initial||history.scrollHeight-history.scrollTop-history.clientHeight<90;const previous=history.scrollTop;
   history.replaceChildren();
-  if(!rows.length)history.append(el('p','Nenhuma mensagem local.'));
+  if(!rows.length)history.append(messageEmpty('Comece a conversa','As mensagens desta conversa ficarão neste navegador.'));
+  let day='';
   for(const item of rows){
-   const bubble=el('article',undefined,'chat-bubble '+(item.direction==='outgoing'?'sent':'received'));
-   bubble.append(el('p',item.text),el('small',new Date(item.created_at).toLocaleString('pt-BR')+(item.direction==='outgoing'?' · '+(item.status==='queued'?'Aceita pelo servidor':'Pendente de envio'):'')));
-   if(item.status==='pending'&&item.direction==='outgoing'&&chat?.status==='accepted'){
-    bubble.append(button('Tentar enviar',async()=>{if(sending||clearing||!active())return;sending=true;try{await transmit(item);await showHistory();}catch(error){feedback.textContent=error.message;}finally{sending=false;}}));
+   const date=new Date(item.created_at),nextDay=date.toLocaleDateString('pt-BR');
+   if(nextDay!==day){history.append(el('div',nextDay,'chat-day'));day=nextDay;}
+   const outgoing=item.direction==='outgoing',bubble=el('article',undefined,'chat-bubble '+(outgoing?'sent':'received')),meta=el('div',undefined,'chat-meta');
+   bubble.append(el('p',item.text));meta.append(el('small',date.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})));
+   if(outgoing){const indicator=el('span',undefined,'chat-receipt');indicator.title=item.status==='queued'?'Aceita pelo servidor, não significa entregue':'Pendente de envio';indicator.setAttribute('aria-label',indicator.title);indicator.append(chatIcon(item.status==='queued'?'check':'clock'));meta.append(indicator);}
+   bubble.append(meta);
+   if(item.status==='pending'&&outgoing&&chat?.status==='accepted'){
+    bubble.append(button('Tentar novamente',async()=>{if(sending||clearing||busy||!active())return;sending=true;syncControls();try{await transmit(item);await showHistory();}catch(error){feedback.textContent=error.message;}finally{sending=false;syncControls();}}));
    }
    history.append(bubble);
   }
+  history.scrollTop=stick?history.scrollHeight:previous;initial=false;
  }
  async function transmit(item){
   if(!active())return;
@@ -329,9 +369,8 @@ async function chatScreen(id,current){
   if(!active()||busy||clearing||sending)return;busy=true;
   try{
    chat=await api(route);if(!active())return;
-   heading.textContent=chat.label;
-   send.disabled=chat.status!=='accepted';
-   if(chat.status!=='accepted'){feedback.textContent='Conversa indisponível para novas mensagens.';await showHistory();return;}
+   heading.textContent=chat.label;subtitle.textContent=chat.status==='accepted'?'Conversa autorizada':'Conversa encerrada ou indisponível';
+   if(chat.status!=='accepted'){await showHistory();return;}
    const {items}=await api(route+'/messages');if(!active())return;
    if(items.length){
     await saveLocal(items.map(item=>({...item,account:user,conversation:id,label:chat.label,direction:'incoming',status:'received'})));
@@ -340,34 +379,39 @@ async function chatScreen(id,current){
    }
    if(active()){feedback.textContent='';await showHistory();}
   }catch(error){
-   if(active()){send.disabled=true;feedback.textContent=error.status===404?'Conversa encerrada ou expirada. Histórico local disponível.':error.message;try{await showHistory();}catch{}}
-  }finally{busy=false;}
+   if(active()){if(error.status===404)chat=null;subtitle.textContent=error.status===404?'Histórico local • conversa indisponível':'Falha de conexão';feedback.textContent=error.status===404?'Conversa encerrada ou expirada.':error.message;try{await showHistory();}catch{}}
+  }finally{busy=false;if(active())syncControls();}
  }
  form.onsubmit=async event=>{
-  event.preventDefault();if(!active()||sending||clearing||!chat||chat.status!=='accepted')return;
-  const value=text.value.trim();if(!value)return;
-  sending=true;send.disabled=true;
+  event.preventDefault();if(!active()||sending||busy||clearing||chat?.status!=='accepted')return;
+  const value=text.value.trim();if(!value)return;sending=true;syncControls();
   try{
    const item={id:crypto.randomUUID(),account:user,conversation:id,label:chat.label,direction:'outgoing',text:value,created_at:Date.now(),status:'pending'};
-   await saveLocal([item]);text.value='';await transmit(item);feedback.textContent='';
+   await saveLocal([item]);text.value='';await showHistory();history.scrollTop=history.scrollHeight;await transmit(item);feedback.textContent='';
   }catch(error){feedback.textContent=error.message;}
-  finally{sending=false;if(active()){send.disabled=chat?.status!=='accepted';try{await showHistory();}catch(error){feedback.textContent=error.message;}}}
+  finally{sending=false;if(active()){syncControls();try{await showHistory();}catch(error){feedback.textContent=error.message;}text.focus();}}
  };
- app.append(button('Apagar histórico deste dispositivo',async()=>{
-  if(busy||sending||clearing||!active())return;
-  if(!confirm('Apagar as mensagens locais? Mensagens ainda pendentes no servidor podem aparecer novamente.'))return;
-  clearing=true;try{await clearLocal(user,id);await showHistory();feedback.textContent='Histórico local apagado.';}catch(error){feedback.textContent=error.message;}finally{clearing=false;}
+ options.append(button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Encerrar conversa',async()=>{
+  menu.open=false;if(!active()||busy||sending||clearing||chat?.status!=='accepted'||!confirm('Encerrar esta conversa?'))return;
+  try{chat=await api(route,{method:'POST',data:{action:'close'}});await refresh();}catch(error){feedback.textContent=error.message;}
+ }),button('Apagar histórico local',async()=>{
+  menu.open=false;if(busy||sending||clearing||!active())return;
+  if(!confirm('Apagar as mensagens locais? Mensagens pendentes podem aparecer novamente.'))return;
+  clearing=true;syncControls();try{await clearLocal(user,id);await showHistory();feedback.textContent='Histórico local apagado.';}catch(error){feedback.textContent=error.message;}finally{clearing=false;syncControls();}
  }));
+ syncControls();
  try{await showHistory();}catch(error){feedback.textContent=error.message;}
  if(!active())return;
- listingTimer=setInterval(()=>{if(!document.hidden)refresh();},5000);
- await refresh();
+ listingTimer=setInterval(()=>{if(!document.hidden)refresh();},5000);await refresh();
 }
 function render(){
  const current=++revision;clearInterval(listingTimer);listingTimer=null;app.replaceChildren();
  const route=location.hash.slice(1)||'inicio';
+ app.classList.remove('messaging-page');
  if(route==='inicio'){const home=el('div',undefined,'home');for(const c of categories)home.append(link(c.title+'  ›','#'+c.id,'tile'));app.append(home);return;}
- app.append(link('‹ Início','#inicio'));
+ const messaging=route==='mensagens'||route==='historico-chat'||route.startsWith('chat/');
+ app.classList.toggle('messaging-page',messaging);
+ if(!messaging)app.append(link('‹ Início','#inicio'));
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
  if(route==='historico-chat'){chatArchive(current);return;}
@@ -381,9 +425,9 @@ function render(){
  if(route==='novo'||route.startsWith('novo/')){createListing(route.split('/')[1]);return;}
  const category=categories.find(c=>c.id===route);
  if(!category){app.append(el('p','Página não encontrada.'));return;}
+ if(category.kind==='private'){privateConversations(current);return;}
  app.append(el('h1',category.title));
  if(category.kind==='restricted'){app.append(el('p','Área indisponível neste protótipo. Requer verificação de maioridade e moderação antes da ativação.'));return;}
- if(category.kind==='private'){privateConversations(current);return;}
  if(category.kind==='community'){community(current);return;}
 
  classifieds(category,current);
