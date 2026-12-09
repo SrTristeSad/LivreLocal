@@ -13,12 +13,14 @@ const digest=text=>createHash('sha256').update(text).digest('hex');
 export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=24*1024*1024}={}){
  const key=randomBytes(32);
  const records=new Map();
+ const activity=new Map();
  function eligible(conversation,user,now){
   const row=db.prepare("SELECT * FROM conversations WHERE id=? AND status='accepted' AND expires_at>? AND (sender_id=? OR recipient_id=?)").get(conversation,now,user,user);
   if(!row||isBlocked(db,row.sender_id,row.recipient_id))throw fail(404,'Conversa indisponível.');
   return row;
  }
  function sweep(now=clock()){
+  for(const [id,a] of activity)if(a.until<=now)activity.delete(id);
   const active=new Map();
   for(const [id,r] of records){
    if(r.expires_at<=now){records.delete(id);continue;}
@@ -114,12 +116,39 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   for(const r of records.values())if(r.recipient===user&&r.payload)counts.set(r.conversation,(counts.get(r.conversation)||0)+1);
   return {total:[...counts.values()].reduce((a,b)=>a+b,0),items:[...counts].map(([id,pending])=>({id,pending}))};
  }
- return {send,receive,ack,sweep,receipts,inbox,authorize:(conversation,user)=>eligible(conversation,user,clock())};
+ function setActivity(conversation,user,state){
+  const now=clock();eligible(conversation,user,now);
+  if(!['idle','typing','recording'].includes(state))throw fail(400,'Atividade inválida.');
+  for(const [id,a] of activity)if(a.until<=now)activity.delete(id);
+  const key=conversation+':'+user;
+  if(state==='idle'){activity.delete(key);return;}
+  if(!activity.has(key)&&activity.size>=5000)throw fail(429,'Atividade temporariamente indisponível.');
+  activity.set(key,{state,until:now+6000});
+ }
+ function peerActivity(conversation,user){
+  const now=clock(),row=eligible(conversation,user,now);
+  const peer=row.sender_id===user?row.recipient_id:row.sender_id;
+  const key=conversation+':'+peer,a=activity.get(key);
+  if(!a||a.until<=now){activity.delete(key);return {state:'idle'};}
+  return {state:a.state};
+ }
+ return {send,receive,ack,sweep,receipts,inbox,setActivity,peerActivity,authorize:(conversation,user)=>eligible(conversation,user,clock())};
 }
 export function makeMessages(queue,{clock,requireAccount,body,json}){
  let activeUploads=0;
  return async function messages(req,res,path){
   if(path==='/api/conversations/inbox'&&req.method==='GET')return json(res,200,queue.inbox(requireAccount(req,clock()).id));
+  const activityRoute=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/activity$/);
+  if(activityRoute){
+   const user=requireAccount(req,clock()).id,id=activityRoute[1];
+   if(req.method==='GET')return json(res,200,queue.peerActivity(id,user));
+   if(req.method==='POST'){
+    queue.authorize(id,user);const input=await body(req,1024);
+    if(requireAccount(req,clock()).id!==user)throw fail(401,'Sessão alterada.');
+    queue.setActivity(id,user,input.state);return json(res,200,{ok:true});
+   }
+   throw fail(405,'Método não permitido.');
+  }
   const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages(\/(?:ack|receipts))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');
   const user=requireAccount(req,clock()).id,conversation=match[1];

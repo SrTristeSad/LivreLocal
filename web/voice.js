@@ -65,3 +65,17 @@ export function captureVoice({onProgress,onDone,onError}){
  }
  return {start,finish,cancel};
 }
+
+export function waveform(audio,bars=36){
+ if(!voiceURL(audio)||!Number.isInteger(bars)||bars<1||bars>100)return [];
+ try{
+  const raw=atob(audio),count=Math.floor((raw.length-44)/2);
+  if(count<=0)return [];
+  const result=Array.from({length:bars},(_,i)=>{
+   const start=Math.floor(i*count/bars),end=Math.floor((i+1)*count/bars);let peak=0;
+   for(let j=start;j<end;j++){let v=raw.charCodeAt(44+j*2)|(raw.charCodeAt(45+j*2)<<8);if(v>=32768)v-=65536;peak=Math.max(peak,Math.abs(v));}
+   return peak/32768;
+  });
+  return result;
+ }catch{return [];}
+}
