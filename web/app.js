@@ -1,6 +1,6 @@
 import {captureVoice,voiceClock,voiceURL,waveform} from '/voice.js';
 import {stickers,emojis} from '/stickers.js';
-import {saveLocal,localMessages,localThreads,clearLocal,applyReceipts} from '/chat-storage.js';
+import {saveLocal,localMessages,localThreads,clearLocal,applyReceipts,deleteLocalMessage} from '/chat-storage.js';
 const app=document.querySelector('#app');
 const nav=document.querySelector('#account-nav');
 const enabled=new Set(['amizades','companhia','hobbies']);
@@ -188,7 +188,7 @@ async function myAccount(current){
 }
 async function moderation(current){
  if(!account?.moderator){app.append(el('p','Acesso administrativo negado.'));return;}
- app.append(link('Moderação do mural','#moderacao-mural'),el('span',' · '),link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
+ app.append(link('Denúncias privadas','#denuncias-privadas'),el('span',' · '),link('Moderação do mural','#moderacao-mural'),el('span',' · '),link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
  const grid=el('section',undefined,'cards');app.append(grid);
  try{
   const {items}=await api('/admin/listings');if(current!==revision)return;
@@ -333,6 +333,41 @@ function stickerArt(id){
  const art=el('span',undefined,'sticker-art');
  art.append(el('span',value?.emoji||'?', 'sticker-emoji'),el('strong',value?.label||'Figurinha indisponível'));
  return art;
+}
+function privateEvidenceView(kind,evidence){
+ const wrap=el('div',undefined,'private-evidence');
+ if(kind==='text')wrap.append(el('p',evidence.text));
+ else if(kind==='sticker')wrap.append(stickerArt(evidence.sticker));
+ else if(kind==='photo'&&typeof evidence.photo==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(evidence.photo)){
+  const img=el('img');img.alt='Imagem compartilhada pelo denunciante';img.src='data:image/jpeg;base64,'+evidence.photo;wrap.append(img);
+ }else if(kind==='voice'&&voiceURL(evidence.audio)){
+  const audio=el('audio');audio.controls=true;audio.preload='none';audio.src=voiceURL(evidence.audio);wrap.append(audio);
+ }else wrap.append(el('p','Evidência indisponível.'));
+ return wrap;
+}
+async function privateReports(current){
+ if(!account?.moderator)return gate();
+ app.append(el('h1','Denúncias de mensagens privadas'),el('p','Relatos e anexos voluntários. A origem das mensagens não foi autenticada.'));
+ try{
+  const {items}=await api('/admin/private-reports');if(current!==revision)return;
+  if(!items.length)app.append(el('p','Nenhuma denúncia pendente.'));
+  for(const item of items){
+   const card=el('article',undefined,'post'),feedback=status(),controls=el('div',undefined,'toolbar');
+   card.append(el('strong',reasons.find(r=>r[0]===item.reason)?.[1]||item.reason),el('p',item.detail||'Sem descrição'),el('small','Tipo: '+item.kind+' · '+new Date(item.created_at).toLocaleString('pt-BR')));
+   if(item.has_evidence){
+    const reveal=button('Ver evidência enviada',async()=>{
+     if(!confirm('A evidência fornecida pelo denunciante pode conter material sensível. Abrir?'))return;
+     reveal.disabled=true;
+     try{const data=await api('/admin/private-reports/'+item.id+'/evidence');if(current!==revision)return;card.insertBefore(privateEvidenceView(data.kind,data.evidence),controls);reveal.remove();}
+     catch(error){feedback.textContent=error.message;reveal.disabled=false;}
+    });card.append(reveal);
+   }else card.append(el('small','Sem cópia da mensagem.'));
+   for(const [decision,label] of [['reviewed','Registrar análise'],['dismissed','Encerrar sem ação']]){
+    controls.append(button(label,async()=>{if(!confirm('Concluir a análise? Esta ação não suspende a conta.'))return;for(const b of controls.children)b.disabled=true;try{await api('/admin/private-reports/'+item.id,{method:'POST',data:{decision}});if(current===revision)render();}catch(error){feedback.textContent=error.message;for(const b of controls.children)b.disabled=false;}}));
+   }
+   card.append(controls,feedback);app.append(card);
+  }
+ }catch(error){if(current===revision)app.append(el('p',error.message,'feedback'));}
 }
 function messagePreview(item){
  if(!item)return 'Mensagem original indisponível';
@@ -568,6 +603,20 @@ async function chatScreen(id,current){
   });
   dialog.append(field('Destino',picker),submit,button('Cancelar',()=>dialog.close()),feedback);
  }
+ function reportPrivateMessage(item,dialog){
+  const reason=select(reasons,'Motivo da denúncia'),detail=el('textarea');detail.maxLength=500;detail.rows=3;
+  const include=el('input');include.type='checkbox';include.checked=false;
+  const consent=el('label',undefined,'private-consent');consent.append(include,el('span','Compartilhar uma cópia desta mensagem com a moderação'));
+  const reportFeedback=status(),submit=button('Enviar denúncia',async()=>{
+   if(!active()||busy||sending||clearing)return;
+   const kind=item.kind||'text';let evidence;
+   if(include.checked)evidence=kind==='photo'?{photo:item.photo}:kind==='voice'?{audio:item.audio}:kind==='sticker'?{sticker:item.sticker}:{text:item.text};
+   submit.disabled=true;
+   try{await api(route+'/report',{method:'POST',data:{message_id:item.id,kind,reason:reason.value,detail:detail.value,share_evidence:include.checked,evidence}});if(active()){dialog.close();feedback.textContent='Denúncia enviada à moderação.';}}
+   catch(error){reportFeedback.textContent=error.message;submit.disabled=false;}
+  });
+  dialog.replaceChildren(el('h2','Denunciar mensagem'),el('p',messagePreview(item),'action-preview'),field('Motivo',reason),field('Descrição opcional',detail),consent,el('small','A denúncia fica armazenada separadamente do chat. A cópia é opcional e poderá ser acessada por moderadores.'),submit,button('Cancelar',()=>dialog.close()),reportFeedback);
+ }
  function openMessageActions(item){
   if(!active()||actionDialog?.open)return;
   const dialog=el('dialog',undefined,'chat-action-dialog');actionDialog=dialog;
@@ -577,6 +626,15 @@ async function chatScreen(id,current){
    try{await navigator.clipboard.writeText(item.text||'');dialog.close();feedback.textContent='Texto copiado.';}catch{const copy=el('textarea');copy.value=item.text||'';copy.readOnly=true;dialog.append(copy);copy.select();}
   }));
   if(['text','sticker'].includes(item.kind||'text'))dialog.append(button('Encaminhar',async()=>{try{await forwardMessage(item,dialog);}catch(error){dialog.append(el('p',error.message,'feedback'));}}));
+  if(item.direction==='incoming'&&['accepted','closed'].includes(chat?.status))dialog.append(button('Denunciar mensagem',()=>reportPrivateMessage(item,dialog)));
+  dialog.append(button('Apagar para mim',async()=>{
+   if(!active()||sending||busy||clearing||!confirm('Apagar apenas neste navegador? Isso não apaga a cópia do destinatário nem cancela uma mensagem já enviada.'))return;
+   clearing=true;syncControls();try{
+    for(const audio of history.querySelectorAll('audio'))audio.pause();
+    await deleteLocalMessage(user,id,item.direction,item.id);if(replyTarget?.id===item.id&&replyTarget.direction===item.direction)clearReply();
+    dialog.close();await showHistory();feedback.textContent='Mensagem apagada neste navegador.';
+   }catch(error){feedback.textContent=error.message;}finally{clearing=false;syncControls();}
+  }));
   dialog.append(button('Cancelar',()=>dialog.close()));dialog.addEventListener('close',()=>{dialog.remove();if(actionDialog===dialog)actionDialog=null;});shell.append(dialog);dialog.showModal();
  }
  function syncControls(){const enabled=chat?.status==='accepted'&&!sending&&!clearing&&!busy&&!voiceState;send.disabled=!enabled||!text.value.trim();text.disabled=chat?.status!=='accepted'||!!voiceState;for(const b of [attach,emojiButton,stickerButton,mic])b.disabled=!enabled;for(const b of voiceBar.querySelectorAll('.voice-confirm'))b.disabled=chat?.status!=='accepted'||busy||sending||clearing;for(const b of picker.querySelectorAll('button'))b.disabled=!enabled;}
@@ -693,7 +751,12 @@ async function chatScreen(id,current){
   finally{sending=false;if(active()){syncControls();try{await showHistory();}catch(error){feedback.textContent=error.message;}text.focus();}}
  }
  form.onsubmit=event=>{event.preventDefault();const value=text.value.trim();if(value)sendContent({kind:'text',text:value});};
- options.append(button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Encerrar conversa',async()=>{
+ options.append(button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
+  menu.open=false;if(!active()||busy||sending||clearing||!chat||!confirm('Bloquear este contato? As conversas entre vocês serão encerradas e novas mensagens não poderão ser enviadas.'))return;
+  cancelVoice();clearing=true;syncControls();
+  try{await api(route+'/block',{method:'POST'});if(active()){chat=null;location.hash='mensagens';pollInbox();}}
+  catch(error){feedback.textContent=error.message;}finally{clearing=false;if(active())syncControls();}
+ }),button('Encerrar conversa',async()=>{
   menu.open=false;if(!active()||busy||sending||clearing||voiceState||chat?.status!=='accepted'||!confirm('Encerrar esta conversa?'))return;
   try{chat=await api(route,{method:'POST',data:{action:'close'}});await refresh();}catch(error){feedback.textContent=error.message;}
  }),button('Apagar histórico local',async()=>{
@@ -720,6 +783,7 @@ function render(){
  if(route==='historico-chat'){chatArchive(current);return;}
  if(/^chat\/[a-f0-9-]{36}$/.test(route)){chatScreen(route.split('/')[1],current);return;}
  if(route==='moderacao'){moderation(current);return;}
+ if(route==='denuncias-privadas'){privateReports(current);return;}
  if(route==='meus-posts'){myCommunity(current);return;}
  if(route==='moderacao-mural'){communityAdmin(current);return;}
  if(route==='denuncias'){reports(current);return;}

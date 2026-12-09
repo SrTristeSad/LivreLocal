@@ -22,7 +22,15 @@ async function write(action){
   action(tx.objectStore('messages'));
  });
 }
-export function saveLocal(messages){return write(store=>{for(const row of messages)store.put(row);});}
+export function saveLocal(messages){return write(store=>{
+ for(const row of messages){
+  const req=store.get([row.account,row.conversation,row.direction,row.id]);
+  req.onsuccess=()=>{if(!req.result?.deleted)store.put(row);};
+ }
+});}
+export function deleteLocalMessage(account,conversation,direction,id){
+ return write(store=>store.put({account,conversation,direction,id,deleted:true}));
+}
 async function read(index,key){
  const db=await database();
  return new Promise((resolve,reject)=>{
@@ -33,7 +41,7 @@ async function read(index,key){
  });
 }
 export async function localMessages(account,conversation){
- return (await read('byConversation',[account,conversation])).sort((a,b)=>a.created_at-b.created_at||a.id.localeCompare(b.id));
+ return (await read('byConversation',[account,conversation])).filter(row=>!row.deleted).sort((a,b)=>a.created_at-b.created_at||a.id.localeCompare(b.id));
 }
 export async function localThreads(account){
  const db=await database();
@@ -43,6 +51,7 @@ export async function localThreads(account){
   req.onsuccess=()=>{
    const cursor=req.result;if(!cursor)return;
    const item=cursor.value,old=groups.get(item.conversation);
+   if(item.deleted){cursor.continue();return;}
    if(!old||old.created_at<item.created_at)groups.set(item.conversation,{id:item.conversation,label:item.label,created_at:item.created_at,direction:item.direction,kind:item.kind||'text',text:(item.text||'').slice(0,120),sticker:item.sticker,status:item.status});
    cursor.continue();
   };
@@ -54,7 +63,7 @@ export function applyReceipts(account,conversation,receipts){
  return write(store=>{
   for(const receipt of receipts){
    const req=store.get([account,conversation,'outgoing',receipt.id]);
-   req.onsuccess=()=>{const row=req.result;if(row&&row.status!=='delivered')store.put({...row,status:'delivered',delivered_at:receipt.delivered_at});};
+   req.onsuccess=()=>{const row=req.result;if(row&&!row.deleted&&row.status!=='delivered')store.put({...row,status:'delivered',delivered_at:receipt.delivered_at});};
   }
  });
 }

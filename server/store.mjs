@@ -87,6 +87,16 @@ export function openStore(path = ':memory:') {
         ((sender_id=NEW.owner_id AND recipient_id=NEW.target_id) OR
          (recipient_id=NEW.owner_id AND sender_id=NEW.target_id));
     END;
+    CREATE TABLE IF NOT EXISTS private_reports (
+      id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, message_id TEXT NOT NULL,
+      reporter_id TEXT NOT NULL, target_id TEXT NOT NULL, reason TEXT NOT NULL,
+      detail TEXT NOT NULL, kind TEXT NOT NULL, evidence TEXT,
+      created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      reviewer_id TEXT, reviewed_at INTEGER,
+      UNIQUE(conversation_id,message_id,reporter_id)
+    );
+    CREATE INDEX IF NOT EXISTS private_report_queue ON private_reports(status,created_at);
+    CREATE INDEX IF NOT EXISTS private_report_author ON private_reports(reporter_id,created_at);
     CREATE TABLE IF NOT EXISTS moderators (
       account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
     );
