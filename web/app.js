@@ -123,7 +123,12 @@ async function myAccount(current){
  choice.value=availability;const feedback=status();
  availabilityPanel.append(field('Minha disponibilidade',choice),el('small','Escolha se deseja compartilhar sua presença nesta sessão. A opção inicial é offline.'),feedback);
  choice.onchange=async()=>{choice.disabled=true;const previous=availability;availability=choice.value;try{const result=await sendPresence();feedback.textContent=result?'Estado confirmado: '+statusLabels[result.state]:'Sessão alterada.';}catch(error){availability=previous;choice.value=previous;feedback.textContent=error.message;}finally{choice.disabled=false;}};
- app.append(availabilityPanel,link('Contas bloqueadas','#bloqueios'));
+ const identityForm=el('form',undefined,'panel form'),name=input('text',40,false);
+ name.value=account.display_name||'';name.placeholder='Seu nome ou apelido';
+ identityForm.append(el('h2','Nome nas conversas'),field('Nome de exibição',name),el('small','Aparece para seus contatos. Não é necessário usar seu nome civil. A foto vem de seu anúncio aprovado e ativo.'));
+ const nameFeedback=status();
+ formButton(identityForm,'Salvar nome',async()=>{const result=await api('/me/name',{method:'POST',data:{display_name:name.value}});account.display_name=result.display_name;name.value=result.display_name||'';nameFeedback.textContent='Nome salvo.';},nameFeedback);
+ app.append(identityForm,availabilityPanel,link('Contas bloqueadas','#bloqueios'));
  const area=el('section',undefined,'cards');app.append(area);
  try{const {items}=await api('/me/listings');if(current!==revision)return;
  if(!items.length)area.append(el('p','Você não tem anúncios ativos.'));
@@ -269,7 +274,15 @@ function chatIcon(name){
 function iconButton(name,label,action){
  const b=button('',action);b.className='msg-icon';b.title=label;b.setAttribute('aria-label',label);b.append(chatIcon(name));return b;
 }
-function chatAvatar(){const avatar=el('div',undefined,'msg-avatar');avatar.append(chatIcon('person'));return avatar;}
+function setChatAvatar(avatar,name,url){
+ const label=name||'Pessoa',initial=Array.from(label.trim())[0]?.toLocaleUpperCase('pt-BR')||'?';
+ // Only server-generated conversation avatar URLs are accepted; no third-party requests.
+ const safe=typeof url==='string'&&/^\/api\/conversations\/[a-f0-9-]{36}\/avatar\/(peer|self)\?v=[a-f0-9-]{36}$/.test(url)?url:'';
+ if(avatar.dataset.image===safe&&avatar.dataset.name===label)return;
+ avatar.dataset.image=safe;avatar.dataset.name=label;avatar.setAttribute('aria-label','Avatar de '+label);avatar.replaceChildren(el('span',initial,'msg-avatar-letter'));
+ if(safe){const photo=el('img');photo.alt='';photo.src=safe;photo.loading='lazy';photo.onerror=()=>photo.remove();avatar.append(photo);}
+}
+function chatAvatar(name,url){const avatar=el('div',undefined,'msg-avatar');setChatAvatar(avatar,name,url);return avatar;}
 function chatBack(href,label){const a=link('',href,'msg-icon');a.setAttribute('aria-label',label);a.title=label;a.append(chatIcon('back'));return a;}
 function messageEmpty(title,description){
  const empty=el('div',undefined,'msg-empty');const symbol=el('span',undefined,'msg-empty-symbol');symbol.append(chatIcon('chat'));empty.append(symbol,el('strong',title),el('p',description));return empty;
@@ -302,7 +315,7 @@ async function privateConversations(current){
     }
     if(item.status==='accepted'){const open=link('Abrir','#chat/'+item.id,'msg-open');open.setAttribute('aria-label','Abrir conversa com '+item.label);meta.append(open);}
     else if(item.status==='pending')info.append(el('small',item.direction==='incoming'?'Recebida':'Enviada'));
-    row.append(chatAvatar(),info,meta);if(choices.length)row.append(tools);row.append(feedback);area.append(row);
+    row.append(chatAvatar(item.label,item.avatar_url),info,meta);if(choices.length)row.append(tools);row.append(feedback);area.append(row);
    }
   }
   for(const [key,title,list] of groups){const b=button(title+' ('+list.length+')',()=>draw(key));b.dataset.tab=key;tabs.append(b);}
@@ -316,7 +329,7 @@ async function chatArchive(current){
  try{
   const items=await localThreads(user);if(current!==revision||account?.id!==user)return;
   if(!items.length)area.append(messageEmpty('Nenhuma mensagem local','As conversas armazenadas neste navegador aparecerão aqui.'));
-  for(const item of items){const row=el('article',undefined,'msg-thread'),info=el('div',undefined,'msg-thread-info');info.append(el('strong',item.label||'Conversa'),el('small',new Date(item.created_at).toLocaleDateString('pt-BR')));row.append(chatAvatar(),info,link('Abrir','#chat/'+item.id,'msg-open'));area.append(row);}
+  for(const item of items){const row=el('article',undefined,'msg-thread'),info=el('div',undefined,'msg-thread-info');info.append(el('strong',item.label||'Conversa'),el('small',new Date(item.created_at).toLocaleDateString('pt-BR')));row.append(chatAvatar(item.label),info,link('Abrir','#chat/'+item.id,'msg-open'));area.append(row);}
  }catch(error){if(current===revision)area.append(el('p',error.message,'feedback'));}
 }
 async function chatScreen(id,current){
@@ -328,7 +341,7 @@ async function chatScreen(id,current){
  history.setAttribute('aria-label','Histórico de mensagens');history.tabIndex=0;
  const menu=el('details',undefined,'msg-menu'),summary=el('summary');summary.setAttribute('aria-label','Opções da conversa');summary.title='Opções da conversa';summary.append(chatIcon('more'));menu.append(summary);
  const options=el('div',undefined,'msg-menu-options');menu.append(options);
- copy.append(heading,subtitle);top.append(chatBack('#mensagens','Voltar às mensagens'),chatAvatar(),copy,menu);
+ const peerAvatar=chatAvatar();copy.append(heading,subtitle);top.append(chatBack('#mensagens','Voltar às mensagens'),peerAvatar,copy,menu);
  const form=el('form',undefined,'chat-composer'),text=el('textarea');text.required=true;text.maxLength=2000;text.rows=1;text.placeholder='Escreva uma mensagem…';text.setAttribute('aria-label','Mensagem');
  const send=el('button',undefined,'msg-send');send.type='submit';send.disabled=true;send.setAttribute('aria-label','Enviar mensagem');send.title='Enviar mensagem';send.append(chatIcon('send'));
  form.append(text,send);feedback.classList.add('chat-feedback');
@@ -340,15 +353,15 @@ async function chatScreen(id,current){
  text.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!send.disabled){event.preventDefault();form.requestSubmit();}});
  async function showHistory(){
   const rows=await localMessages(user,id);if(!active())return;
-  if(!chat&&rows.length)heading.textContent=rows[rows.length-1].label||'Conversa privada';
-  const signature=JSON.stringify([chat?.status,rows.map(r=>[r.id,r.direction,r.status,r.created_at,r.text])]);if(signature===lastSignature)return;lastSignature=signature;
+  if(!chat&&rows.length){heading.textContent=rows[rows.length-1].label||'Conversa privada';setChatAvatar(peerAvatar,heading.textContent,null);}
+  const signature=JSON.stringify([chat?.status,chat?.label,chat?.self_label,chat?.avatar_url,chat?.self_avatar_url,rows.map(r=>[r.id,r.direction,r.status,r.created_at,r.text])]);if(signature===lastSignature)return;lastSignature=signature;
   const stick=initial||history.scrollHeight-history.scrollTop-history.clientHeight<90;const previous=history.scrollTop;
   history.replaceChildren();
   if(!rows.length)history.append(messageEmpty('Comece a conversa','As mensagens desta conversa ficarão neste navegador.'));
-  let day='';
+  let day='',previousDirection=null;
   for(const item of rows){
    const date=new Date(item.created_at),nextDay=date.toLocaleDateString('pt-BR');
-   if(nextDay!==day){history.append(el('div',nextDay,'chat-day'));day=nextDay;}
+   if(nextDay!==day){history.append(el('div',nextDay,'chat-day'));day=nextDay;previousDirection=null;}
    const outgoing=item.direction==='outgoing',bubble=el('article',undefined,'chat-bubble '+(outgoing?'sent':'received')),meta=el('div',undefined,'chat-meta');
    bubble.append(el('p',item.text));meta.append(el('small',date.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})));
    if(outgoing){const indicator=el('span',undefined,'chat-receipt');indicator.title=item.status==='queued'?'Aceita pelo servidor, não significa entregue':'Pendente de envio';indicator.setAttribute('aria-label',indicator.title);indicator.append(chatIcon(item.status==='queued'?'check':'clock'));meta.append(indicator);}
@@ -356,7 +369,15 @@ async function chatScreen(id,current){
    if(item.status==='pending'&&outgoing&&chat?.status==='accepted'){
     bubble.append(button('Tentar novamente',async()=>{if(sending||clearing||busy||!active())return;sending=true;syncControls();try{await transmit(item);await showHistory();}catch(error){feedback.textContent=error.message;}finally{sending=false;syncControls();}}));
    }
-   history.append(bubble);
+   const sender=outgoing?(chat?.self_label||item.sender_name||'Você'):(chat?.label||item.sender_name||item.label||'Pessoa');
+   const groupStart=previousDirection!==item.direction;
+   const messageRow=el('div',undefined,'chat-message-row '+(outgoing?'sent':'received')+(groupStart?' group-start':''));
+   const column=el('div',undefined,'chat-message-column');
+   if(groupStart)column.append(el('span',sender,'chat-sender-name'));
+   column.append(bubble);
+   if(groupStart)messageRow.append(chatAvatar(sender,outgoing?chat?.self_avatar_url:chat?.avatar_url));
+   else messageRow.append(el('span',undefined,'chat-avatar-spacer'));
+   messageRow.append(column);history.append(messageRow);previousDirection=item.direction;
   }
   history.scrollTop=stick?history.scrollHeight:previous;initial=false;
  }
@@ -369,24 +390,24 @@ async function chatScreen(id,current){
   if(!active()||busy||clearing||sending)return;busy=true;
   try{
    chat=await api(route);if(!active())return;
-   heading.textContent=chat.label;subtitle.textContent=chat.status==='accepted'?'Conversa autorizada':'Conversa encerrada ou indisponível';
+   heading.textContent=chat.label;setChatAvatar(peerAvatar,chat.label,chat.avatar_url);subtitle.textContent=chat.status==='accepted'?'Conversa autorizada':'Conversa encerrada ou indisponível';
    if(chat.status!=='accepted'){await showHistory();return;}
    const {items}=await api(route+'/messages');if(!active())return;
    if(items.length){
-    await saveLocal(items.map(item=>({...item,account:user,conversation:id,label:chat.label,direction:'incoming',status:'received'})));
+    await saveLocal(items.map(item=>({...item,account:user,conversation:id,label:chat.label,direction:'incoming',sender_name:chat.label,status:'received'})));
     if(!active())return;
     await api(route+'/messages/ack',{method:'POST',data:{ids:items.map(item=>item.id)}});
    }
    if(active()){feedback.textContent='';await showHistory();}
   }catch(error){
-   if(active()){if(error.status===404)chat=null;subtitle.textContent=error.status===404?'Histórico local • conversa indisponível':'Falha de conexão';feedback.textContent=error.status===404?'Conversa encerrada ou expirada.':error.message;try{await showHistory();}catch{}}
+   if(active()){if(error.status===404){chat=null;setChatAvatar(peerAvatar,heading.textContent,null);}subtitle.textContent=error.status===404?'Histórico local • conversa indisponível':'Falha de conexão';feedback.textContent=error.status===404?'Conversa encerrada ou expirada.':error.message;try{await showHistory();}catch{}}
   }finally{busy=false;if(active())syncControls();}
  }
  form.onsubmit=async event=>{
   event.preventDefault();if(!active()||sending||busy||clearing||chat?.status!=='accepted')return;
   const value=text.value.trim();if(!value)return;sending=true;syncControls();
   try{
-   const item={id:crypto.randomUUID(),account:user,conversation:id,label:chat.label,direction:'outgoing',text:value,created_at:Date.now(),status:'pending'};
+   const item={id:crypto.randomUUID(),account:user,conversation:id,label:chat.label,direction:'outgoing',sender_name:chat.self_label||'Você',text:value,created_at:Date.now(),status:'pending'};
    await saveLocal([item]);text.value='';await showHistory();history.scrollTop=history.scrollHeight;await transmit(item);feedback.textContent='';
   }catch(error){feedback.textContent=error.message;}
   finally{sending=false;if(active()){syncControls();try{await showHistory();}catch(error){feedback.textContent=error.message;}text.focus();}}

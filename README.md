@@ -106,3 +106,7 @@ Antes de habilitar em produção: protocolo de criptografia ponta a ponta audita
 ### Interface de mensagens
 
 Área exclusiva de mensagens com abas de conversas, solicitações e encerradas; histórico separado; cabeçalho, menu de ações, bolhas com agrupamento por dia e compositor fixo dentro do painel. Layout responsivo sem modificar a página inicial dos classificados. O ícone de confirmação indica aceitação pelo servidor, não leitura nem entrega. Enter envia e Shift+Enter quebra linha. Ainda requer teste visual em navegadores e dispositivos reais.
+
+### Nome e foto nas conversas
+
+Minha conta permite escolher um nome de exibição opcional (até 40 caracteres, não verificado). A foto é obtida de um anúncio aprovado e ativo da conta; não existe cópia permanente de avatar. O endpoint de avatar exige sessão, participação na conversa, ausência de bloqueio e estado pendente ou aceito. O avatar desaparece quando não houver foto autorizada; usa-se a inicial. Nomes e imagens são exibidos na lista e no cabeçalho; mensagens consecutivas do mesmo remetente são agrupadas com nome e avatar no início do grupo. O histórico local guarda o nome associado à mensagem, não o arquivo de imagem. A moderação de apelidos ainda precisa de revisão operacional antes do lançamento.

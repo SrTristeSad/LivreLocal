@@ -4,6 +4,7 @@ import {createPresence} from './presence.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {makeCommunity} from './community.mjs';
 import {makeConversations} from './conversations.mjs';
+import {displayName,setDisplayName} from './chat-identity.mjs';
 import {createMessageQueue,makeMessages} from './messages.mjs';
 import {isBlocked,blockListing,reportListing,reviewReport} from './safety.mjs';
 const derive = promisify(scrypt);
@@ -106,12 +107,12 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
             const id=randomUUID();
             try {db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,email,hash,now);}
             catch (error) {if(String(error.code).startsWith('ERR_SQLITE') && String(error.message).includes('UNIQUE')) throw fail(409,'Não foi possível cadastrar esta conta.');throw error;}
-            session(res,id,now);return json(res,201,{id,email,moderator:false});
+            session(res,id,now);return json(res,201,{id,email,moderator:false,display_name:null});
           }
           const user=db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
           const ok=await checkPassword(input.password,user?.password_hash || ('0'.repeat(32)+':'+ '0'.repeat(128)));
           if(!user || !ok) throw fail(401,'Credenciais inválidas.');
-          session(res,user.id,now);return json(res,200,{id:user.id,email:user.email,moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
+          session(res,user.id,now);return json(res,200,{id:user.id,email:user.email,display_name:displayName(db,user.id),moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
         } finally {activeAuth--;}
       }
       if(path==='/api/auth/logout' && method==='POST'){
@@ -128,7 +129,14 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         if(!presence.update(key,session.account_id,input.state,session.expires_at))throw fail(503,'Presença temporariamente indisponível.');
         return json(res,200,{state:presence.get(session.account_id)});
       }
-      if(path==='/api/me' && method==='GET') return json(res,200,{account:requireAccount(req,now)});
+      if(path==='/api/me' && method==='GET'){
+        const user=requireAccount(req,now);
+        return json(res,200,{account:{...user,display_name:displayName(db,user.id)}});
+      }
+      if(path==='/api/me/name'&&method==='POST'){
+        requireAccount(req,now);const input=await body(req);const user=requireAccount(req,clock());
+        return json(res,200,{display_name:setDisplayName(db,user.id,input.display_name)});
+      }
       const safetyRoute=path.match(/^\/api\/listings\/([a-f0-9-]{36})\/(report|block)$/);
       if(safetyRoute&&method==='POST'){
         const user=requireAccount(req,now);
