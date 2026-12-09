@@ -18,7 +18,7 @@ export function listSessions(db,account,hash,now){
  // Legacy sessions have no reliable creation time or device description.
  const missing=db.prepare('SELECT s.token_hash FROM sessions s LEFT JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=? AND s.expires_at>? AND d.id IS NULL').all(account,now);
  for(const row of missing)db.prepare("INSERT OR IGNORE INTO session_devices(token_hash,id,label,created_at,last_seen) VALUES (?,?,'Sessão anterior',NULL,NULL)").run(row.token_hash,randomUUID());
- return db.prepare('SELECT d.id,d.label,d.created_at,d.last_seen,s.expires_at,s.token_hash=? AS current FROM sessions s JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=? AND s.expires_at>? ORDER BY current DESC,coalesce(d.last_seen,0) DESC,d.id').all(hash,account,now).map(row=>({...row,current:!!row.current}));
+ return db.prepare('SELECT d.id,d.label,d.created_at,d.last_seen,s.expires_at,EXISTS(SELECT 1 FROM session_keys k WHERE k.session_id=d.id) AS key_registered,s.token_hash=? AS current FROM sessions s JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=? AND s.expires_at>? ORDER BY current DESC,coalesce(d.last_seen,0) DESC,d.id').all(hash,account,now).map(row=>({...row,current:!!row.current,key_registered:!!row.key_registered}));
 }
 export function revokeSession(db,account,hash,id,now,presence){
  const row=db.prepare('SELECT s.token_hash FROM sessions s JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=? AND d.id=? AND s.expires_at>?').get(account,id,now);

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import {createPresence} from './presence.mjs';
+import {makeDeviceKeys} from './device-keys.mjs';
 import {recordSession,touchSession,listSessions,revokeSession,revokeOthers} from './session-devices.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {makeCommunity} from './community.mjs';
@@ -97,6 +98,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json});
   const conversations=makeConversations(db,{clock,presence,requireAccount,body,json});
   const messages=makeMessages(messageQueue,{clock,requireAccount,body,json});
+  const deviceKeys=makeDeviceKeys(db,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json});
   const privateSafety=makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue:messageQueue});
   return async function api(req,res,path) {
     const method=req.method; const now=clock();
@@ -108,6 +110,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         if (origin !== expected) throw fail(403,'Origem não permitida.');
       }
       if(path==='/api/admin/private-reports'||path.startsWith('/api/admin/private-reports/')||/^\/api\/conversations\/[a-f0-9-]{36}\/(?:block|report)$/.test(path))return await privateSafety(req,res,path);
+      if(path==='/api/me/keys'||path==='/api/me/keys/challenge'||/^\/api\/conversations\/[a-f0-9-]{36}\/keys$/.test(path))return await deviceKeys(req,res,path);
       if(path==='/api/conversations/inbox'||/^\/api\/conversations\/[a-f0-9-]{36}\/activity$/.test(path)||/^\/api\/conversations\/[a-f0-9-]{36}\/messages(?:\/(?:ack|receipts))?$/.test(path))return await messages(req,res,path);
       if(path==='/api/conversations'||path.startsWith('/api/conversations/'))return await conversations(req,res,path);
       if(path.startsWith('/api/community/'))return await community(req,res,path);

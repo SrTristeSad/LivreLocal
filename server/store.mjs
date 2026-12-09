@@ -24,6 +24,15 @@ export function openStore(path = ':memory:') {
       id TEXT UNIQUE NOT NULL, label TEXT NOT NULL,
       created_at INTEGER, last_seen INTEGER
     );
+    CREATE TABLE IF NOT EXISTS session_keys (
+      session_id TEXT PRIMARY KEY REFERENCES session_devices(id) ON DELETE CASCADE,
+      signing_key TEXT NOT NULL, agreement_key TEXT NOT NULL,
+      fingerprint TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS session_key_challenges (
+      session_id TEXT PRIMARY KEY REFERENCES session_devices(id) ON DELETE CASCADE,
+      nonce TEXT NOT NULL, expires_at INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id,expires_at);
     CREATE TABLE IF NOT EXISTS listings (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

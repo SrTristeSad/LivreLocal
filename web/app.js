@@ -1,3 +1,4 @@
+import {localDeviceKey,prepareIdentity,identityFingerprint,signEnrollment} from '/device-keys.js';
 import {captureVoice,voiceClock,voiceURL,waveform} from '/voice.js';
 import {stickers,emojis} from '/stickers.js';
 import {saveLocal,localMessages,localThreads,clearLocal,applyReceipts,deleteLocalMessage} from '/chat-storage.js';
@@ -178,12 +179,43 @@ async function connectedDevices(current){
  const list=el('div',undefined,'device-list');shell.append(header,list,feedback);app.append(shell);
  try{
   const {items}=await api('/me/sessions');if(!active())return;
+  const identityPanel=el('section',undefined,'device-identity'),identityStatus=status();
+  identityPanel.append(el('h2','Identidade criptográfica'),el('p','Preparação experimental. As mensagens ainda não utilizam criptografia ponta a ponta.'),identityStatus);shell.insertBefore(identityPanel,list);
+  async function loadIdentity(){
+   const state=await api('/me/keys');if(!active()||state.account_id!==user)return;
+   if(state.key){
+    const local=await localDeviceKey(user,state.session_id).catch(()=>null);
+    if(!active())return;
+    const matches=local&&await identityFingerprint(local)===state.key.fingerprint;
+    if(!active())return;
+    identityStatus.textContent=matches?'Chaves locais correspondem ao registro desta sessão.':'Chave local ausente ou diferente. Saia e entre novamente para criar outra identidade.';
+    identityPanel.append(el('small','Impressão digital SHA-256'),el('code',state.key.fingerprint.match(/.{1,4}/g).join(' '),'device-fingerprint'));
+    return;
+   }
+   identityStatus.textContent='Esta sessão ainda não possui chaves.';
+   const create=button('Gerar chaves neste navegador',async()=>{
+    if(!active())return;create.disabled=true;
+    try{
+     const identity=await prepareIdentity(user,state.session_id,state.expires_at);
+     if(!active())return;
+     const challenge=await api('/me/keys/challenge',{method:'POST'});
+     if(!active()||challenge.session_id!==state.session_id)throw Error('Sessão alterada.');
+     const signature=await signEnrollment(identity,state.session_id,challenge.nonce);
+     if(!active())return;
+     const result=await api('/me/keys',{method:'POST',data:{session_id:state.session_id,nonce:challenge.nonce,signing:identity.signing,agreement:identity.agreement,signature}});
+     if(result.key.fingerprint!==await identityFingerprint(identity))throw Error('Impressão digital divergente.');
+     if(active())render();
+    }catch(error){if(active()){identityStatus.textContent=error.message;create.disabled=false;}}
+   });
+   identityPanel.append(create);
+  }
+  loadIdentity().catch(error=>{if(active())identityStatus.textContent=error.message;});
   const stamp=value=>value==null?'Não registrado':new Date(value).toLocaleString('pt-BR');
   for(const item of items){
    const row=el('article',undefined,'device-row'),symbol=el('div',undefined,'device-icon'),info=el('div',undefined,'device-info');
    symbol.append(chatIcon('device'));
    const title=el('div',undefined,'device-title');title.append(el('strong',item.label));if(item.current)title.append(el('span','Este acesso','device-current'));
-   info.append(title,el('small','Início: '+stamp(item.created_at)),el('small','Última atividade: '+stamp(item.last_seen)),el('small','Expira: '+stamp(item.expires_at)));
+   info.append(title,el('small','Início: '+stamp(item.created_at)),el('small','Última atividade: '+stamp(item.last_seen)),el('small','Expira: '+stamp(item.expires_at)),el('small',item.key_registered?'Chaves públicas registradas':'Sem chaves registradas'));
    row.append(symbol,info);
    if(!item.current){const remove=button('Desconectar',async()=>{
     if(!active()||!confirm('Encerrar este acesso? O dispositivo precisará entrar novamente.'))return;

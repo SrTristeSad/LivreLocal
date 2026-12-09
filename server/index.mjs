@@ -7,8 +7,8 @@ import {makeApi} from './api.mjs';
 import {sweepExpired} from './maintenance.mjs';
 import {createPresence} from './presence.mjs';
 import {createMessageQueue} from './messages.mjs';
-const assets = {'/':'index.html','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css'};
-const types = {'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
+const assets = {'/':'index.html','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/device-keys.js':'device-keys.js','/key-protocol.js':'key-protocol.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css'};
+const types = {'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/device-keys.js':'text/javascript; charset=utf-8','/key-protocol.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
 export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false}={}){
  const db=openStore(dbPath);sweepExpired(db,clock());const presence=createPresence({clock});const messageQueue=createMessageQueue(db,{clock});const api=makeApi(db,{clock,secureCookies,presence,messageQueue});
  const server=createServer(async(req,res)=>{
