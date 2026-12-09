@@ -11,5 +11,5 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --check web/app.js && node --check web/chat-storage.js && node --check web/stickers.js && node --check web/voice.js && node --check web/voice-worklet.js && node --check web/device-keys.js && node --check web/key-protocol.js
+      - run: node --check web/app.js && node --check web/chat-storage.js && node --check web/stickers.js && node --check web/voice.js && node --check web/voice-worklet.js && node --check web/device-keys.js && node --check web/key-protocol.js && node --check web/message-crypto.js && node --check web/peer-trust.js
       - run: npm test

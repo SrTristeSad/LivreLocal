@@ -1,3 +1,5 @@
+import {verifyPeerKey} from '/message-crypto.js';
+import {getPin,confirmPin,forgetPin,prunePins} from '/peer-trust.js';
 import {localDeviceKey,prepareIdentity,identityFingerprint,signEnrollment} from '/device-keys.js';
 import {captureVoice,voiceClock,voiceURL,waveform} from '/voice.js';
 import {stickers,emojis} from '/stickers.js';
@@ -821,7 +823,55 @@ async function chatScreen(id,current){
   finally{sending=false;if(active()){syncControls();try{await showHistory();}catch(error){feedback.textContent=error.message;}text.focus();}}
  }
  form.onsubmit=event=>{event.preventDefault();const value=text.value.trim();if(value)sendContent({kind:'text',text:value});};
- options.append(button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
+ async function showSecurity(){
+  if(!active()||chat?.status!=='accepted'||actionDialog?.open)return;
+  const dialog=el('dialog',undefined,'chat-action-dialog security-dialog');actionDialog=dialog;
+  const area=el('div'),notice=status();
+  dialog.append(el('h2','Códigos de segurança'),el('p','Verificação experimental de chaves. As mensagens atuais ainda podem ser lidas pelo servidor.'),area,notice,button('Fechar',()=>dialog.close()));
+  dialog.addEventListener('close',()=>{dialog.remove();if(actionDialog===dialog)actionDialog=null;});shell.append(dialog);dialog.showModal();
+  const visible=()=>active()&&dialog.open&&dialog.isConnected;
+  const format=value=>value.match(/.{1,4}/g).join(' ');
+  async function load(){
+   area.replaceChildren(el('p','Consultando chaves…'));notice.textContent='';
+   const own=await api('/me/keys');if(!visible())return;
+   if(!own.key){area.replaceChildren(el('p','Gere suas chaves primeiro em Dispositivos conectados.'),link('Abrir dispositivos','#dispositivos'));return;}
+   const local=await localDeviceKey(user,own.session_id);
+   if(!visible())return;
+   if(own.account_id!==user||!local||await identityFingerprint(local)!==own.key.fingerprint){area.replaceChildren(el('p','Identidade local não corresponde ao registro. Entre novamente para gerar novas chaves.'));return;}
+   await prunePins();
+   const result=await api(route+'/keys');if(!visible())return;
+   area.replaceChildren(el('h3','Seu código'),el('code',format(own.key.fingerprint),'device-fingerprint'),button('Copiar meu código',async()=>{try{await navigator.clipboard.writeText(own.key.fingerprint);notice.textContent='Código copiado.';}catch{notice.textContent='Copie o código manualmente.';}}),el('h3','Dispositivos do contato'),el('small','Peça o código completo ao contato por um canal independente e confiável. Não copie o código da própria lista para confirmá-lo.'));
+   if(!result.items.length)area.append(el('p','O contato ainda não registrou chaves.'));
+   for(const peer of result.items){
+    if(!visible())return;
+    const panel=el('div',undefined,'security-peer'),pin=await getPin(user,own.session_id,id,peer.session_id);
+    if(!visible())return;
+    panel.append(el('strong','Sessão '+peer.session_id.slice(0,8)));
+    if(pin){
+     try{await verifyPeerKey(peer,pin.fingerprint);panel.append(el('p','Código conferido neste navegador.','security-confirmed'));}
+     catch{panel.append(el('p','Atenção: chave diferente da conferida.','security-alert'));}
+     panel.append(button('Remover confirmação',async()=>{if(!confirm('Remover a confirmação deste código?'))return;try{await forgetPin(user,own.session_id,id,peer.session_id);if(visible())await load();}catch(error){notice.textContent=error.message;}}));
+    }else{
+     const code=input('text',100);code.autocomplete='off';code.placeholder='Código recebido por outro canal';
+     const confirmKey=button('Conferir código',async()=>{
+      if(!visible())return;confirmKey.disabled=true;
+      try{
+       const fresh=await api(route+'/keys');if(!visible())return;
+       const currentPeer=fresh.items.find(p=>p.session_id===peer.session_id);
+       if(!currentPeer)throw Error('A sessão do contato não está mais disponível.');
+       if(!confirm('Você comparou o código por um canal independente e confiável?'))return;
+       await confirmPin({account:user,session:own.session_id,conversation:id,peer:currentPeer,fingerprint:code.value,expires_at:own.expires_at});
+       if(visible())await load();
+      }catch(error){notice.textContent=error.message;}finally{confirmKey.disabled=false;}
+     });
+     panel.append(field('Código SHA-256 do contato',code),confirmKey);
+    }
+    area.append(panel);
+   }
+  }
+  try{await load();}catch(error){if(visible())notice.textContent=error.message;}
+ }
+ options.append(button('Códigos de segurança',()=>{menu.open=false;showSecurity();}),button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
   menu.open=false;if(!active()||busy||sending||clearing||!chat||!confirm('Bloquear este contato? As conversas entre vocês serão encerradas e novas mensagens não poderão ser enviadas.'))return;
   cancelVoice();clearing=true;syncControls();
   try{await api(route+'/block',{method:'POST'});if(active()){chat=null;location.hash='mensagens';pollInbox();}}
