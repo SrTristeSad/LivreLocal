@@ -1,0 +1,44 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,randomBytes,randomUUID,webcrypto} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openStore} from '../server/store.mjs';
+import {makeServer} from '../server/index.mjs';
+import {generateIdentity,identityFingerprint} from '../web/device-keys.js';
+import {sealMessage,openMessage} from '../web/message-crypto.js';
+import {packSealedContent,unpackSealedContent} from '../web/sealed-content.js';
+test('HTTP routes: sealed transport is separate and session-authorized',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'ll-sealed-http-')),dbPath=join(dir,'db.sqlite'),now=Date.now();
+ const server=makeServer({dbPath,clock:()=>now});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const db=openStore(dbPath);t.after(async()=>{await new Promise(r=>server.close(r));db.close();rmSync(dir,{recursive:true,force:true});});
+ const base='http://127.0.0.1:'+server.address().port,conv=randomUUID(),devices={};
+ for(const user of ['a','b','c']){
+  const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex'),session=randomUUID();
+  const identity={...await generateIdentity(webcrypto.subtle),session,expires_at:now+86400000};
+  const peer={session_id:session,signing:identity.signing,agreement:identity.agreement,fingerprint:await identityFingerprint(identity,webcrypto.subtle)};
+  db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(user,user+'@example.test','fixture',now);
+  db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash,user,now+86400000);
+  db.prepare('INSERT INTO session_devices VALUES (?,?,?,?,?)').run(hash,session,'Test',now,now);
+  db.prepare('INSERT INTO session_keys VALUES (?,?,?,?,?)').run(session,JSON.stringify(peer.signing),JSON.stringify(peer.agreement),peer.fingerprint,now);
+  devices[user]={token,hash,session,identity,peer};
+ }
+ db.prepare('INSERT INTO conversations VALUES (?,?,?,?,?,?,?,?,?)').run(conv,'a','b','listing','RPG','Pessoa','accepted',now,now+86400000);
+ const route='/api/conversations/'+conv,call=(user,path,method='GET',data)=>fetch(base+path,{method,headers:{origin:base,...(user?{cookie:'ll_session='+devices[user].token}:{}),...(data?{'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});
+ assert.equal((await call(null,route+'/sealed')).status,401);
+ assert.equal((await call('c',route+'/sealed')).status,404);
+ assert.equal((await call('a',route+'/sealed/consent','POST',{peer_id:devices.b.session})).status,200);
+ assert.equal((await call('b',route+'/sealed/consent','POST',{peer_id:devices.a.session})).status,200);
+ const e=await sealMessage({identity:devices.a.identity,peer:devices.b.peer,expectedFingerprint:devices.b.peer.fingerprint,conversation:conv,id:randomUUID(),plaintext:packSealedContent({kind:'sticker',sticker:'hello'})},webcrypto);
+ assert.equal((await call('a',route+'/sealed/messages','POST',e)).status,201);
+ assert.equal((await (await call('b',route+'/messages')).json()).items.length,0);
+ const incoming=(await (await call('b',route+'/sealed/messages')).json()).items;
+ assert.equal(incoming.length,1);
+ assert.deepEqual(unpackSealedContent(await openMessage({identity:devices.b.identity,peer:devices.a.peer,expectedFingerprint:devices.a.peer.fingerprint,conversation:conv,envelope:incoming[0].envelope},webcrypto)),{kind:'sticker',sticker:'hello'});
+ assert.equal((await call('b',route+'/sealed/ack','POST',{ids:[e.id]})).status,200);
+ assert.equal((await (await call('a',route+'/sealed/receipts')).json()).items[0].id,e.id);
+ assert.equal((await call('b',route+'/sealed/consent','DELETE')).status,200);
+ assert.equal((await call('a',route+'/sealed/messages','POST',e)).status,409);
+ const asset=await fetch(base+'/app.js');assert.equal(asset.status,200);assert.match(await asset.text(),/function sealedChatScreen/);
+});

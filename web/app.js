@@ -448,7 +448,7 @@ function messagePreview(item){
  return item.kind==='voice'?'🎙 Áudio':item.kind==='photo'?'📷 Foto':item.kind==='sticker'?'Figurinha · '+(stickers[item.sticker]?.label||''):String(item.text||'Mensagem').replace(/\s+/g,' ').slice(0,160);
 }
 function chatIcon(name){
- const paths={device:'M4 3h16v13H4zM2 20h20M9 16v4m6-4v4',play:'m8 5 12 7-12 7Z',pause:'M9 5v14M15 5v14',mic:'M12 19v3m-4 0h8M5 10v2a7 7 0 0 0 14 0v-2M15 5v7a3 3 0 0 1-6 0V5a3 3 0 0 1 6 0Z',reply:'M9 10H5l5-5M5 10l5 5M5 10h8a6 6 0 0 1 6 6v3',doublecheck:'m2 12 4 4L17 5M10 15l2 2L23 6',attach:'M21 11.5l-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5l-10 10a2 2 0 0 1-3-3l9-9',smile:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 10h.01M16 10h.01M8 15a5 5 0 0 0 8 0',sticker:'M21 12v-6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6l9-9Zm0 0h-6a3 3 0 0 0-3 3v6',back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
+ const paths={lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',device:'M4 3h16v13H4zM2 20h20M9 16v4m6-4v4',play:'m8 5 12 7-12 7Z',pause:'M9 5v14M15 5v14',mic:'M12 19v3m-4 0h8M5 10v2a7 7 0 0 0 14 0v-2M15 5v7a3 3 0 0 1-6 0V5a3 3 0 0 1 6 0Z',reply:'M9 10H5l5-5M5 10l5 5M5 10h8a6 6 0 0 1 6 6v3',doublecheck:'m2 12 4 4L17 5M10 15l2 2L23 6',attach:'M21 11.5l-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5l-10 10a2 2 0 0 1-3-3l9-9',smile:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 10h.01M16 10h.01M8 15a5 5 0 0 0 8 0',sticker:'M21 12v-6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h6l9-9Zm0 0h-6a3 3 0 0 0-3 3v6',back:'M19 12H5m7-7-7 7 7 7',send:'M22 2 7 14l-3 7 7-3L22 2ZM7 14l4 4M22 2 2 9l5 5',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',archive:'M4 8h16v12H4zM3 4h18v4H3zM10 12h4',more:'M5 12h.01M12 12h.01M19 12h.01',chat:'M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z',person:'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',check:'m5 12 4 4L19 6',clock:'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'};
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');p.setAttribute('d',paths[name]||paths.chat);svg.append(p);return svg;
 }
@@ -506,7 +506,7 @@ async function privateConversations(current){
      const b=button(label,async()=>{for(const c of tools.children)c.disabled=true;try{await api('/conversations/'+item.id,{method:'POST',data:{action}});if(current===revision)render();}catch(error){feedback.textContent=error.message;for(const c of tools.children)c.disabled=false;}});
      b.className=action==='accept'?'msg-action-accent':'msg-action-neutral';tools.append(b);
     }
-    if(item.status==='accepted'){const open=link('Abrir','#chat/'+item.id,'msg-open');open.setAttribute('aria-label','Abrir conversa com '+item.label);meta.append(open);}
+    if(item.status==='accepted'){const open=link('Abrir','#chat/'+item.id,'msg-open');open.setAttribute('aria-label','Abrir conversa com '+item.label);const sealed=link('Cifrado','#chat-cifrado/'+item.id,'msg-open sealed-open');sealed.setAttribute('aria-label','Abrir canal cifrado experimental com '+item.label);meta.append(open,sealed);}
     else if(item.status==='pending')info.append(el('small',item.direction==='incoming'?'Recebida':'Enviada'));
     row.append(chatAvatar(item.label,item.avatar_url),info,meta);if(item.status==='accepted'){row.classList.add('msg-thread-open');row.addEventListener('click',e=>{if(!e.target.closest('a,button'))location.hash='chat/'+item.id;});}if(choices.length)row.append(tools);row.append(feedback);area.append(row);
    }
@@ -548,7 +548,7 @@ async function chatScreen(id,current){
  const mic=iconButton('mic','Gravar mensagem de voz',beginVoice);mic.classList.add('chat-mic');
  attachments.append(attach,emojiButton,stickerButton,file);
  form.append(attachments,text,mic,send);feedback.classList.add('chat-feedback');
- const note=el('small','Teste local • sem criptografia ponta a ponta','chat-note');
+ const note=el('small','Chat comum • sem criptografia ponta a ponta','chat-note');
  const replyBar=el('div',undefined,'chat-reply-bar');replyBar.hidden=true;
  const voiceBar=el('div',undefined,'chat-voice-bar');voiceBar.hidden=true;
  shell.append(top,history,feedback,picker,replyBar,voiceBar,form,note);app.append(shell);
@@ -873,31 +873,78 @@ async function chatScreen(id,current){
   }
   try{await load();}catch(error){if(visible())notice.textContent=error.message;}
  }
- async function showSealed(){
-  if(!active()||chat?.status!=='accepted'||actionDialog?.open)return;
-  const dialog=el('dialog',undefined,'chat-action-dialog security-dialog');actionDialog=dialog;
+ options.append(button('Canal cifrado experimental',()=>{menu.open=false;if(!active()||busy||sending||clearing||chat?.status!=='accepted')return;if((text.value.trim()||voiceState)&&!confirm('Abrir canal cifrado? O rascunho atual será descartado.'))return;location.hash='chat-cifrado/'+id;}),button('Códigos de segurança',()=>{menu.open=false;showSecurity();}),button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
+  menu.open=false;if(!active()||busy||sending||clearing||!chat||!confirm('Bloquear este contato? As conversas entre vocês serão encerradas e novas mensagens não poderão ser enviadas.'))return;
+  cancelVoice();clearing=true;syncControls();
+  try{await api(route+'/block',{method:'POST'});if(active()){chat=null;location.hash='mensagens';pollInbox();}}
+  catch(error){feedback.textContent=error.message;}finally{clearing=false;if(active())syncControls();}
+ }),button('Encerrar conversa',async()=>{
+  menu.open=false;if(!active()||busy||sending||clearing||voiceState||chat?.status!=='accepted'||!confirm('Encerrar esta conversa?'))return;
+  try{chat=await api(route,{method:'POST',data:{action:'close'}});await refresh();}catch(error){feedback.textContent=error.message;}
+ }),button('Apagar histórico local',async()=>{
+  menu.open=false;if(busy||sending||clearing||!active())return;
+  if(!confirm('Apagar as mensagens locais? Mensagens pendentes podem aparecer novamente.'))return;
+  cancelVoice();for(const audio of history.querySelectorAll('audio'))audio.pause();clearing=true;syncControls();try{await clearLocal(user,id);await showHistory();feedback.textContent='Histórico local apagado.';}catch(error){feedback.textContent=error.message;}finally{clearing=false;syncControls();}
+ }));
+ syncControls();
+ try{await showHistory();}catch(error){feedback.textContent=error.message;}
+ if(!active())return;
+ listingTimer=setInterval(()=>{if(!document.hidden)refresh();},5000);activityTimer=setInterval(activityTick,2000);await refresh();activityTick();
+}
+async function sealedChatScreen(id,current){
+  if(!account)return gate();
+  const user=account.id,route='/conversations/'+id;
+  const dialog=el('section',undefined,'messages-shell chat-shell sealed-chat-shell');
+  const top=el('header',undefined,'messages-top'),copy=el('div',undefined,'msg-heading');
+  const heading=el('h1','Conversa privada'),subtitle=el('small','Canal cifrado experimental','sealed-mode-label'),avatar=chatAvatar();
+  const back=chatBack('#mensagens','Voltar às mensagens');
+  const normal=button('Chat comum',()=>{
+   if(working||!visible())return;
+   if(confirm('Abrir o chat comum? Mensagens enviadas nele não usam criptografia ponta a ponta. Rascunhos deste canal serão descartados.'))location.hash='chat/'+id;
+  });normal.className='sealed-switch';
+  copy.append(heading,subtitle);top.append(back,avatar,copy,normal);
+  let chat=null;
+  const active=()=>current===revision&&account?.id===user;
   const area=el('div'),notice=status(),feed=el('div',undefined,'sealed-feed'),composer=el('form',undefined,'form'),draft=el('textarea');
   draft.maxLength=2000;draft.rows=2;draft.placeholder='Mensagem cifrada de teste';draft.required=true;
   const sendButton=el('button','Enviar cifrada','primary');sendButton.type='submit';const tools=el('div',undefined,'toolbar sealed-tools'),mediaPanel=el('div',undefined,'sealed-media-panel'),photoInput=el('input');photoInput.type='file';photoInput.accept='image/jpeg,image/png,image/webp';photoInput.hidden=true;
-  const photoButton=button('Foto',()=>photoInput.click()),stickerButton=button('Figurinha',chooseSticker),voiceButton=button('Gravar áudio',recordVoice);
-  tools.append(photoButton,stickerButton,voiceButton,photoInput);composer.append(field('Texto',draft),tools,mediaPanel,sendButton);composer.hidden=true;
-  dialog.append(el('h2','Conversa cifrada experimental'),el('p','Canal separado para testes. Não auditado. Não envie dados sensíveis; o chat comum continua sem E2EE.'),area,feed,composer,notice,button('Fechar',()=>dialog.close()));
-  shell.append(dialog);dialog.showModal();
-  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='',recorder=null,mediaBusy=false,mediaEpoch=0;
-  const visible=()=>!stopped&&active()&&dialog.open&&dialog.isConnected;
+  const photoButton=iconButton('attach','Enviar foto cifrada',()=>photoInput.click()),stickerButton=iconButton('sticker','Figurinhas cifradas',chooseSticker),voiceButton=iconButton('mic','Gravar áudio cifrado',recordVoice);
+  const emojiButton=iconButton('smile','Emojis',chooseEmoji);
+  tools.append(photoButton,emojiButton,stickerButton,voiceButton,photoInput);
+  const composeRow=el('div',undefined,'sealed-compose-row');
+  draft.setAttribute('aria-label','Mensagem cifrada');sendButton.replaceChildren(chatIcon('send'));sendButton.setAttribute('aria-label','Enviar cifrada');sendButton.title='Enviar cifrada';
+  composeRow.append(tools,draft,sendButton);composer.append(mediaPanel,composeRow);composer.hidden=true;
+  const banner=el('div',undefined,'sealed-mode-banner');banner.append(chatIcon('lock'),el('span','Canal experimental separado • Não auditado. Não envie dados sensíveis.'));
+  area.className='sealed-settings';notice.classList.add('chat-feedback');feed.setAttribute('aria-label','Histórico cifrado');feed.tabIndex=0;
+  composer.classList.add('sealed-composer');
+  const refreshButton=button('Atualizar',async()=>{if(!visible()||working||mediaBusy)return;working=true;try{await load();}catch(e){hideHistory();notice.textContent=e.message;}finally{working=false;}});
+  const blockButton=button('Bloquear contato',async()=>{if(!visible()||working||!chat||!confirm('Bloquear este contato e encerrar as conversas?'))return;working=true;cancelMedia();try{await api(route+'/block',{method:'POST'});if(visible())location.hash='mensagens';}catch(e){notice.textContent=e.message;}finally{working=false;}});
+  const controls=el('div',undefined,'sealed-top-controls');controls.append(refreshButton,blockButton);
+  dialog.append(top,banner,controls,area,feed,notice,composer);app.append(dialog);
+  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='',recorder=null,mediaBusy=false,mediaEpoch=0,lastMode=null;
+  const visible=()=>!stopped&&active()&&dialog.isConnected;
   function hideHistory(){cancelMedia();for(const a of feed.querySelectorAll('audio'))a.pause();feed.replaceChildren();lastSignature='';composer.hidden=true;}
-  function close(){stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',close);draft.value='';hideHistory();dialog.remove();if(actionDialog===dialog)actionDialog=null;}
-  dialog.addEventListener('close',close,{once:true});
-  const previousDispose=disposeChat;disposeChat=()=>{close();previousDispose();};
-  function onVisibility(){if(document.hidden)cancelMedia();}
+  function close(){if(stopped)return;stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',close);draft.value='';hideHistory();dialog.remove();}
+  disposeChat=close;
+  function onVisibility(){if(document.hidden){cancelMedia();for(const a of feed.querySelectorAll('audio'))a.pause();}else poll();}
   document.addEventListener('visibilitychange',onVisibility);window.addEventListener('pagehide',close,{once:true});
   function cancelMedia(){
    mediaEpoch++;recorder?.cancel();recorder=null;mediaBusy=false;
    for(const a of mediaPanel.querySelectorAll('audio'))a.pause();
-   mediaPanel.replaceChildren();photoButton.disabled=stickerButton.disabled=voiceButton.disabled=false;sendButton.disabled=false;
+   mediaPanel.replaceChildren();photoButton.disabled=emojiButton.disabled=stickerButton.disabled=voiceButton.disabled=false;sendButton.disabled=false;
   }
   function beginMedia(){
-   cancelMedia();mediaBusy=true;photoButton.disabled=stickerButton.disabled=voiceButton.disabled=true;sendButton.disabled=true;return mediaEpoch;
+   cancelMedia();mediaBusy=true;photoButton.disabled=emojiButton.disabled=stickerButton.disabled=voiceButton.disabled=true;sendButton.disabled=true;return mediaEpoch;
+  }
+  function chooseEmoji(){
+   if(!visible()||working||mediaBusy||composer.hidden)return;
+   beginMedia();const grid=el('div',undefined,'emoji-grid');
+   for(const emoji of emojis)grid.append(button(emoji,()=>{
+    if(!visible()||working||composer.hidden)return;
+    if(draft.value.length-(draft.selectionEnd-draft.selectionStart)+emoji.length<=2000)draft.setRangeText(emoji,draft.selectionStart,draft.selectionEnd,'end');
+    cancelMedia();draft.focus();
+   }));
+   mediaPanel.append(grid,button('Cancelar',cancelMedia));
   }
   function chooseSticker(){
    if(!visible()||working||mediaBusy||composer.hidden)return;
@@ -978,7 +1025,7 @@ async function chatScreen(id,current){
     fragment.append(row);
    }
    if(!visible())return;
-   const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<70;
+   const bottom=!feed.childElementCount||feed.scrollHeight-feed.scrollTop-feed.clientHeight<70;
    feed.replaceChildren(fragment);lastSignature=signature;if(bottom)feed.scrollTop=feed.scrollHeight;
   }
   async function transmit(envelope){
@@ -994,8 +1041,12 @@ async function chatScreen(id,current){
   }
   async function load(){
    hideHistory();area.replaceChildren(el('p','Consultando chaves…'));
+   chat=await api(route);if(!visible())return;
+   heading.textContent=chat.label;setChatAvatar(avatar,chat.label,chat.avatar_url);
+   if(chat.status!=='accepted'){area.replaceChildren(el('p','Conversa encerrada ou indisponível.'));return;}
    const state=await api('/me/keys');if(!visible())return;
-   if(state.account_id!==user||!state.key)throw Error('Gere suas chaves em Dispositivos conectados.');
+   if(state.account_id!==user)throw Error('Sessão alterada.');
+   if(!state.key){area.replaceChildren(el('p','Gere suas chaves para continuar.'),link('Dispositivos conectados','#dispositivos'));return;}
    const local=await localDeviceKey(user,state.session_id);
    if(!local||await identityFingerprint(local)!==state.key.fingerprint)throw Error('Identidade local indisponível.');
    own=state;identity=local;
@@ -1007,7 +1058,7 @@ async function chatScreen(id,current){
     if(candidate){try{await verifyPeerKey(p,candidate.fingerprint);trusted.push({peer:p,pin:candidate});}catch{}}
    }
    const mode=await api(route+'/sealed');if(!visible())return;
-   area.replaceChildren();peer=null;pin=null;
+   lastMode=JSON.stringify([mode.peer_id,mode.ready]);area.replaceChildren();peer=null;pin=null;
    if(mode.peer_id){
     const chosen=trusted.find(t=>t.peer.session_id===mode.peer_id);
     area.append(el('p',mode.ready?'Duas sessões aceitaram o canal experimental.':'Aguardando aceite do outro dispositivo.'));
@@ -1015,7 +1066,7 @@ async function chatScreen(id,current){
      if(!visible()||working||!confirm('Desativar o par? Entregas pendentes serão descartadas.'))return;
      working=true;try{await api(route+'/sealed/consent',{method:'DELETE'});await load();}catch(e){notice.textContent=e.message;}finally{working=false;}
     });area.append(revoke);
-    if(!chosen){area.append(el('p','Confira a chave do dispositivo antes de continuar.'));return;}
+    if(!chosen){area.append(el('p','Confira a chave do dispositivo antes de continuar.'),link('Abrir códigos de segurança no chat comum','#chat/'+id));return;}
     peer=chosen.peer;pin=chosen.pin;composer.hidden=!mode.ready;
     if(mode.ready){
      area.append(button('Apagar histórico cifrado local',async()=>{
@@ -1025,7 +1076,7 @@ async function chatScreen(id,current){
      await drawHistory();
     }
    }else{
-    if(!trusted.length){area.append(el('p','Confira o código do contato no menu Códigos de segurança antes de ativar.'));return;}
+    if(!trusted.length){area.append(el('p','Confira o código do contato antes de ativar.'),link('Abrir chat comum para conferir códigos','#chat/'+id));return;}
     const choice=select(trusted.map(t=>[t.peer.session_id,'Sessão '+t.peer.session_id.slice(0,8)]),'Dispositivo conferido');
     const activate=button('Aceitar canal experimental',async()=>{
      if(!visible()||working||!confirm('Ativar apenas para esta sessão conferida?'))return;
@@ -1036,8 +1087,10 @@ async function chatScreen(id,current){
   async function poll(){
    if(!visible()){clearInterval(timer);hideHistory();return;}if(working||document.hidden)return;working=true;
    try{
+    if(!own||chat?.status!=='accepted')return;
     const mode=await api(route+'/sealed');if(!visible())return;
-    if(!mode.ready||!peer||mode.peer_id!==peer.session_id){await load();return;}
+    if(JSON.stringify([mode.peer_id,mode.ready])!==lastMode){await load();return;}
+    if(!mode.ready||!peer){composer.hidden=true;return;}
     await checkPair();composer.hidden=false;
     const result=await api(route+'/sealed/messages');if(!visible())return;
     const ack=[];
@@ -1056,6 +1109,7 @@ async function chatScreen(id,current){
     await drawHistory();
    }catch(e){if(visible()){hideHistory();notice.textContent=e.message;}}finally{working=false;}
   }
+  draft.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!mediaBusy)composer.requestSubmit();}});
   composer.onsubmit=async event=>{
    event.preventDefault();if(mediaBusy)return;
    const text=draft.value.trim();if(text)sendContent({kind:'text',text});
@@ -1073,40 +1127,25 @@ async function chatScreen(id,current){
     if(visible()){notice.textContent='';await drawHistory();}
    }catch(e){if(visible())notice.textContent=e.message+' Mensagens pendentes podem ser reenviadas no histórico. Sem envio em texto aberto.';}finally{working=false;sendButton.disabled=false;}
   }
-  try{await load();if(visible())timer=setInterval(poll,3000);}
-  catch(e){if(visible())notice.textContent=e.message;}
+  working=true;
+  try{await load();}catch(e){if(visible()){hideHistory();notice.textContent=e.message;}}finally{working=false;}
+  if(visible())timer=setInterval(poll,3000);
  }
- options.append(button('Canal cifrado experimental',()=>{menu.open=false;showSealed();}),button('Códigos de segurança',()=>{menu.open=false;showSecurity();}),button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
-  menu.open=false;if(!active()||busy||sending||clearing||!chat||!confirm('Bloquear este contato? As conversas entre vocês serão encerradas e novas mensagens não poderão ser enviadas.'))return;
-  cancelVoice();clearing=true;syncControls();
-  try{await api(route+'/block',{method:'POST'});if(active()){chat=null;location.hash='mensagens';pollInbox();}}
-  catch(error){feedback.textContent=error.message;}finally{clearing=false;if(active())syncControls();}
- }),button('Encerrar conversa',async()=>{
-  menu.open=false;if(!active()||busy||sending||clearing||voiceState||chat?.status!=='accepted'||!confirm('Encerrar esta conversa?'))return;
-  try{chat=await api(route,{method:'POST',data:{action:'close'}});await refresh();}catch(error){feedback.textContent=error.message;}
- }),button('Apagar histórico local',async()=>{
-  menu.open=false;if(busy||sending||clearing||!active())return;
-  if(!confirm('Apagar as mensagens locais? Mensagens pendentes podem aparecer novamente.'))return;
-  cancelVoice();for(const audio of history.querySelectorAll('audio'))audio.pause();clearing=true;syncControls();try{await clearLocal(user,id);await showHistory();feedback.textContent='Histórico local apagado.';}catch(error){feedback.textContent=error.message;}finally{clearing=false;syncControls();}
- }));
- syncControls();
- try{await showHistory();}catch(error){feedback.textContent=error.message;}
- if(!active())return;
- listingTimer=setInterval(()=>{if(!document.hidden)refresh();},5000);activityTimer=setInterval(activityTick,2000);await refresh();activityTick();
-}
+
 function render(){
  disposeChat();disposeChat=()=>{};
  const current=++revision;clearInterval(listingTimer);listingTimer=null;app.replaceChildren();
  const route=location.hash.slice(1)||'inicio';
  app.classList.remove('messaging-page');
  if(route==='inicio'){const home=el('div',undefined,'home');for(const c of categories){const tile=link(c.title+'  ›','#'+c.id,'tile');if(c.kind==='private')tile.append(inboxBadge());home.append(tile);}app.append(home);updateInboxBadges();return;}
- const messaging=route==='mensagens'||route==='historico-chat'||route.startsWith('chat/');
+ const messaging=route==='mensagens'||route==='historico-chat'||route.startsWith('chat/')||route.startsWith('chat-cifrado/');
  app.classList.toggle('messaging-page',messaging);
  if(!messaging)app.append(link('‹ Início','#inicio'));
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
  if(route==='conta'){myAccount(current);return;}
  if(route==='dispositivos'){connectedDevices(current);return;}
  if(route==='historico-chat'){chatArchive(current);return;}
+ if(/^chat-cifrado\/[a-f0-9-]{36}$/.test(route)){sealedChatScreen(route.split('/')[1],current);return;}
  if(/^chat\/[a-f0-9-]{36}$/.test(route)){chatScreen(route.split('/')[1],current);return;}
  if(route==='moderacao'){moderation(current);return;}
  if(route==='denuncias-privadas'){privateReports(current);return;}
