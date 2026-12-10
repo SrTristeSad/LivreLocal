@@ -59,16 +59,23 @@ export async function sealMessage({identity,peer,expectedFingerprint,conversatio
  e.signature=encode(await subtle.sign({name:'ECDSA',hash:'SHA-256'},identity.signingPrivate,signatureBytes(e)));
  return e;
 }
-export async function openMessage({identity,peer,expectedFingerprint,conversation,envelope:e},crypt=crypto){
+async function openEnvelope({identity,peer,expectedFingerprint,conversation,envelope:e},crypt,ownCopy){
  const subtle=crypt.subtle;validLocal(identity);
  const fields=['version','conversation','id','sender','recipient','sender_fingerprint','recipient_fingerprint','salt','iv','ciphertext','signature'];
  assert(e&&Object.keys(e).length===fields.length&&fields.every(k=>Object.hasOwn(e,k))&&e.version===ENVELOPE_VERSION&&UUID.test(conversation)&&e.conversation===conversation&&UUID.test(e.id),'Envelope inválido.');
  const remote=await verifyPeerKey(peer,expectedFingerprint,subtle);
- assert(e.sender===remote.session_id&&e.recipient===identity.session&&e.sender_fingerprint===remote.fingerprint&&e.recipient_fingerprint===await identityFingerprint(identity,subtle),'Destinatário ou remetente divergente.');
+ const ownFingerprint=await identityFingerprint(identity,subtle);
+ assert(ownCopy
+  ?e.sender===identity.session&&e.recipient===remote.session_id&&e.sender_fingerprint===ownFingerprint&&e.recipient_fingerprint===remote.fingerprint
+  :e.sender===remote.session_id&&e.recipient===identity.session&&e.sender_fingerprint===remote.fingerprint&&e.recipient_fingerprint===ownFingerprint,'Destinatário ou remetente divergente.');
  assert(e.sender!==e.recipient,'Dispositivos devem ser distintos.');
  decode(e.salt,32);const iv=decode(e.iv,12),ciphertext=decode(e.ciphertext,17,MAX+16),signature=decode(e.signature,64);
- assert(await subtle.verify({name:'ECDSA',hash:'SHA-256'},remote.signing,signature,signatureBytes(e)),'Assinatura da mensagem inválida.');
+ const signer=ownCopy?await subtle.importKey('jwk',publicPart(identity.signing),{name:'ECDSA',namedCurve:'P-256'},false,['verify']):remote.signing;
+ assert(await subtle.verify({name:'ECDSA',hash:'SHA-256'},signer,signature,signatureBytes(e)),'Assinatura da mensagem inválida.');
  const key=await derive(identity,remote,e,subtle);
  const plain=await subtle.decrypt({name:'AES-GCM',iv,additionalData:utf8(header(e)),tagLength:128},key,ciphertext);
  return new TextDecoder('utf-8',{fatal:true}).decode(plain);
 }
+
+export function openMessage(options,crypt=crypto){return openEnvelope(options,crypt,false);}
+export function openSentMessage(options,crypt=crypto){return openEnvelope(options,crypt,true);}

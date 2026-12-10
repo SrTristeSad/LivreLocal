@@ -72,7 +72,7 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
   const canonical=Object.fromEntries(fields.map(k=>[k,e[k]])),encoded=JSON.stringify(canonical),hash=createHash('sha256').update(encoded).digest('hex');
   sweep(now);
   const id=conversation+':'+session+':'+e.id,old=records.get(id);
-  if(old){if(old.hash!==hash)throw fail(409,'Identificador já utilizado.');return {id:e.id,expires_at:old.expires_at};}
+  if(old){if(old.hash!==hash)throw fail(409,'Identificador já utilizado.');return {id:e.id,created_at:old.created_at,expires_at:old.expires_at};}
   if(db.prepare('SELECT 1 FROM sealed_message_ids WHERE conversation_id=? AND sender_session=? AND message_id=?').get(conversation,session,e.id))throw fail(409,'Identificador já utilizado; entrega anterior não pode ser confirmada.');
   let bytes=0,pending=0,recent=0;
   for(const r of records.values()){bytes+=r.bytes;if(r.conversation===conversation&&r.envelope)pending++;if(r.sender===session&&r.created_at>now-60000)recent++;}
@@ -80,24 +80,28 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
   const expires_at=Math.min(now+DAY,p.row.expires_at,p.me.expires_at,p.peer.expires_at);
   db.prepare('INSERT INTO sealed_message_ids VALUES (?,?,?)').run(conversation,session,e.id);
   records.set(id,{conversation,sender:session,recipient:p.peer.id,id:e.id,envelope:canonical,hash,bytes:Buffer.byteLength(encoded),created_at:now,expires_at});
-  return {id:e.id,expires_at};
+  return {id:e.id,created_at:now,expires_at};
  }
  function receive(conversation,session){
   const now=clock();requirePair(conversation,session,now);sweep(now);
-  return {items:[...records.values()].filter(r=>r.conversation===conversation&&r.recipient===session&&r.envelope).slice(0,20).map(r=>({envelope:r.envelope,expires_at:r.expires_at}))};
+  return {items:[...records.values()].filter(r=>r.conversation===conversation&&r.recipient===session&&r.envelope).slice(0,20).map(r=>({envelope:r.envelope,created_at:r.created_at,expires_at:r.expires_at}))};
  }
  function ack(conversation,session,ids){
   const now=clock();requirePair(conversation,session,now);sweep(now);
   if(!Array.isArray(ids)||ids.length>20||ids.some(id=>typeof id!=='string'||!UUID.test(id)))throw fail(400,'Confirmação inválida.');
   const set=new Set(ids);let count=0;
-  for(const r of records.values())if(r.conversation===conversation&&r.recipient===session&&r.envelope&&set.has(r.id)){r.envelope=null;r.bytes=0;count++;}
+  for(const r of records.values())if(r.conversation===conversation&&r.recipient===session&&r.envelope&&set.has(r.id)){r.envelope=null;r.bytes=0;r.delivered_at=now;count++;}
   return {acknowledged:count};
  }
- return {state,consent,revoke,send,receive,ack,sweep};
+ function receipts(conversation,session){
+  const now=clock(),p=requirePair(conversation,session,now);sweep(now);
+  return {items:[...records.values()].filter(r=>r.conversation===conversation&&r.sender===session&&r.recipient===p.peer.id&&r.delivered_at!==undefined).map(r=>({id:r.id,delivered_at:r.delivered_at}))};
+ }
+ return {state,consent,revoke,send,receive,ack,receipts,sweep};
 }
 export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,json}){
  return async(req,res,path)=>{
-  const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/sealed(?:\/(consent|messages|ack))?$/);
+  const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/sealed(?:\/(consent|messages|ack|receipts))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');
   const user=requireAccount(req,clock()).id,hash=sessionHash(req),id=match[1];
   function current(){
@@ -108,6 +112,7 @@ export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,js
   }
   const session=current(),op=match[2];
   if(req.method==='GET'&&!op)return json(res,200,queue.state(id,session));
+  if(req.method==='GET'&&op==='receipts')return json(res,200,queue.receipts(id,session));
   if(req.method==='GET'&&op==='messages')return json(res,200,queue.receive(id,session));
   if(req.method==='DELETE'&&op==='consent')return json(res,200,queue.revoke(id,session));
   if(req.method==='POST'&&op){

@@ -32,9 +32,14 @@ test('two-session consent, opaque delivery, signature and replay protection',asy
   const delivered=q.receive(conv,b.session).items[0].envelope;
   assert.ok(!JSON.stringify(delivered).includes('Teste privado'));
   assert.equal(await openMessage({identity:b.identity,peer:a.peer,expectedFingerprint:a.peer.fingerprint,conversation:conv,envelope:delivered},webcrypto),'Teste privado');
+  assert.equal(q.receipts(conv,a.session).items.length,0);
   assert.equal(q.ack(conv,a.session,[e.id]).acknowledged,0);
   assert.equal(q.ack(conv,b.session,[e.id]).acknowledged,1);
   assert.equal(q.receive(conv,b.session).items.length,0);
+  assert.deepEqual(q.receipts(conv,a.session).items,[{id:e.id,delivered_at:now}]);
+  assert.equal(q.receipts(conv,b.session).items.length,0);
+  assert.throws(()=>q.receipts(conv,c.session),{status:404});
+  assert.deepEqual(q.send(conv,a.session,e),receipt);
   const restarted=createSealedTransport(db,{clock:()=>now});assert.throws(()=>restarted.send(conv,a.session,e),{status:409});
   q.revoke(conv,b.session);assert.equal(q.state(conv,a.session).ready,false);assert.equal(q.state(conv,b.session).ready,false);
   q.consent(conv,a.session,b.session);q.consent(conv,b.session,a.session);

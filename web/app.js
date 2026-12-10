@@ -1,5 +1,5 @@
-import {saveEnvelope,readEnvelopes,pruneEnvelopes} from '/sealed-storage.js';
-import {verifyPeerKey,sealMessage,openMessage} from '/message-crypto.js';
+import {saveEnvelope,readEnvelopes,pruneEnvelopes,markAccepted,applySealedReceipts,clearSealedRoom} from '/sealed-storage.js';
+import {verifyPeerKey,sealMessage,openMessage,openSentMessage} from '/message-crypto.js';
 import {getPin,confirmPin,forgetPin,prunePins} from '/peer-trust.js';
 import {localDeviceKey,prepareIdentity,identityFingerprint,signEnrollment} from '/device-keys.js';
 import {captureVoice,voiceClock,voiceURL,waveform} from '/voice.js';
@@ -878,19 +878,61 @@ async function chatScreen(id,current){
   const area=el('div'),notice=status(),feed=el('div',undefined,'sealed-feed'),composer=el('form',undefined,'form'),draft=el('textarea');
   draft.maxLength=2000;draft.rows=2;draft.placeholder='Mensagem cifrada de teste';draft.required=true;
   const sendButton=el('button','Enviar cifrada','primary');sendButton.type='submit';composer.append(field('Texto',draft),sendButton);composer.hidden=true;
-  dialog.append(el('h2','Conversa cifrada experimental'),el('p','Canal separado para testes de texto. Não é auditado; o chat comum permanece sem E2EE. Não envie dados sensíveis.'),area,feed,composer,notice,button('Fechar',()=>dialog.close()));
+  dialog.append(el('h2','Conversa cifrada experimental'),el('p','Canal separado para testes. Não auditado. Não envie dados sensíveis; o chat comum continua sem E2EE.'),area,feed,composer,notice,button('Fechar',()=>dialog.close()));
   shell.append(dialog);dialog.showModal();
-  let timer=null,working=false,stopped=false,pending=null,own,identity,peer,pin;
+  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='';
   const visible=()=>!stopped&&active()&&dialog.open&&dialog.isConnected;
-  const seen=new Set();
-  function close(){stopped=true;clearInterval(timer);draft.value='';feed.replaceChildren();dialog.remove();if(actionDialog===dialog)actionDialog=null;}
+  function hideHistory(){feed.replaceChildren();lastSignature='';composer.hidden=true;}
+  function close(){stopped=true;clearInterval(timer);draft.value='';hideHistory();dialog.remove();if(actionDialog===dialog)actionDialog=null;}
   dialog.addEventListener('close',close,{once:true});
+  async function checkPair(){
+   if(!visible()||!peer||!pin)throw Error('Par indisponível.');
+   const mode=await api(route+'/sealed'),currentPin=await getPin(user,own.session_id,id,peer.session_id);
+   if(!visible()||!mode.ready||mode.peer_id!==peer.session_id||currentPin?.fingerprint!==pin.fingerprint)throw Error('Par cifrado indisponível ou código não conferido.');
+  }
+  async function drawHistory(){
+   if(!visible()||!peer)return;
+   const rows=(await readEnvelopes(user,own.session_id,id)).filter(r=>r.sender===peer.session_id&&r.envelope.recipient===own.session_id||r.sender===own.session_id&&r.envelope.recipient===peer.session_id);
+   const signature=JSON.stringify(rows.map(r=>[r.sender,r.id,r.status,r.created_at,r.expires_at]));
+   if(!visible()||signature===lastSignature)return;
+   const fragment=document.createDocumentFragment();
+   for(const item of rows){
+    const outgoing=item.sender===own.session_id;
+    const row=el('div',undefined,outgoing?'sealed-outgoing':'sealed-incoming');
+    const label=outgoing?(item.status==='delivered'?'Você · recebida ✓✓':item.status==='accepted'?'Você · aceita pelo servidor ✓':'Você · pendente'):'Contato · cifrada';
+    row.append(el('small',label));
+    try{
+     const plain=await (outgoing?openSentMessage:openMessage)({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
+     if(!plain.trim()||plain.length>2000)throw Error('Texto fora do limite.');
+     row.append(el('p',plain));
+     if(outgoing&&item.status==='pending')row.append(button('Tentar novamente',()=>retry(item)));
+    }catch{row.append(el('p','Envelope não pôde ser aberto.'));}
+    if(item.created_at)row.append(el('small',new Date(item.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})));
+    fragment.append(row);
+   }
+   if(!visible())return;
+   const bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<70;
+   feed.replaceChildren(fragment);lastSignature=signature;if(bottom)feed.scrollTop=feed.scrollHeight;
+  }
+  async function transmit(envelope){
+   await checkPair();
+   const receipt=await api(route+'/sealed/messages',{method:'POST',data:envelope});
+   await markAccepted(user,own.session_id,id,receipt);
+  }
+  async function retry(item){
+   if(!visible()||working)return;working=true;
+   try{await transmit(item.envelope);if(visible()){notice.textContent='';await drawHistory();}}
+   catch(e){if(visible())notice.textContent=e.message+' Sem envio em texto aberto.';}
+   finally{working=false;}
+  }
   async function load(){
+   hideHistory();area.replaceChildren(el('p','Consultando chaves…'));
    const state=await api('/me/keys');if(!visible())return;
    if(state.account_id!==user||!state.key)throw Error('Gere suas chaves em Dispositivos conectados.');
    const local=await localDeviceKey(user,state.session_id);
    if(!local||await identityFingerprint(local)!==state.key.fingerprint)throw Error('Identidade local indisponível.');
    own=state;identity=local;
+   await pruneEnvelopes();
    const result=await api(route+'/keys');if(!visible())return;
    const trusted=[];
    for(const p of result.items){
@@ -898,19 +940,22 @@ async function chatScreen(id,current){
     if(candidate){try{await verifyPeerKey(p,candidate.fingerprint);trusted.push({peer:p,pin:candidate});}catch{}}
    }
    const mode=await api(route+'/sealed');if(!visible())return;
-   area.replaceChildren();composer.hidden=true;peer=null;pin=null;
+   area.replaceChildren();peer=null;pin=null;
    if(mode.peer_id){
     const chosen=trusted.find(t=>t.peer.session_id===mode.peer_id);
     area.append(el('p',mode.ready?'Duas sessões aceitaram o canal experimental.':'Aguardando aceite do outro dispositivo.'));
     const revoke=button('Desativar canal cifrado',async()=>{
-     if(!visible()||working||!confirm('Desativar o par? Entregas cifradas pendentes serão descartadas.'))return;
-     working=true;try{await api(route+'/sealed/consent',{method:'DELETE'});feed.replaceChildren();seen.clear();pending=null;await load();}catch(e){notice.textContent=e.message;}finally{working=false;}
+     if(!visible()||working||!confirm('Desativar o par? Entregas pendentes serão descartadas.'))return;
+     working=true;try{await api(route+'/sealed/consent',{method:'DELETE'});await load();}catch(e){notice.textContent=e.message;}finally{working=false;}
     });area.append(revoke);
-    if(!chosen){area.append(el('p','A chave deste dispositivo não está conferida. Verifique os códigos de segurança antes de continuar.'));return;}
+    if(!chosen){area.append(el('p','Confira a chave do dispositivo antes de continuar.'));return;}
     peer=chosen.peer;pin=chosen.pin;composer.hidden=!mode.ready;
     if(mode.ready){
-     await pruneEnvelopes();
-     for(const item of await readEnvelopes(user,own.session_id,id))if(item.sender===peer.session_id)await displayIncoming(item.envelope);
+     area.append(button('Apagar histórico cifrado local',async()=>{
+      if(!visible()||working||!confirm('Apagar apenas as cópias deste navegador? Entregas pendentes podem reaparecer.'))return;
+      working=true;try{await clearSealedRoom(user,own.session_id,id);hideHistory();composer.hidden=false;await drawHistory();}catch(e){notice.textContent=e.message;}finally{working=false;}
+     }));
+     await drawHistory();
     }
    }else{
     if(!trusted.length){area.append(el('p','Confira o código do contato no menu Códigos de segurança antes de ativar.'));return;}
@@ -921,21 +966,12 @@ async function chatScreen(id,current){
     });area.append(field('Destino',choice),activate);
    }
   }
-  async function displayIncoming(envelope){
-   if(!visible()||!peer||seen.has(envelope.id))return;
-   const plain=await openMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope});
-   if(typeof plain!=='string'||!plain.trim()||plain.length>2000)throw Error('Texto cifrado fora do limite.');
-   if(!visible())return;
-   seen.add(envelope.id);const row=el('div',undefined,'sealed-incoming');row.append(el('small','Contato · cifrada'),el('p',plain));feed.append(row);
-  }
   async function poll(){
-   if(!visible()){clearInterval(timer);return;}if(working||document.hidden)return;working=true;
+   if(!visible()){clearInterval(timer);hideHistory();return;}if(working||document.hidden)return;working=true;
    try{
     const mode=await api(route+'/sealed');if(!visible())return;
     if(!mode.ready||!peer||mode.peer_id!==peer.session_id){await load();return;}
-    const currentPin=await getPin(user,own.session_id,id,peer.session_id);
-    if(!currentPin||currentPin.fingerprint!==pin.fingerprint){composer.hidden=true;throw Error('Confirmação local ausente.');}
-    composer.hidden=false;
+    await checkPair();composer.hidden=false;
     const result=await api(route+'/sealed/messages');if(!visible())return;
     const ack=[];
     for(const item of result.items){
@@ -944,26 +980,28 @@ async function chatScreen(id,current){
       const plain=await openMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
       if(!plain.trim()||plain.length>2000)throw Error('Texto fora do limite.');
       if(!await saveEnvelope(user,own.session_id,item))throw Error('Mensagem repetida com conteúdo diferente.');
-      await displayIncoming(item.envelope);ack.push(item.envelope.id);
+      ack.push(item.envelope.id);
      }catch(e){notice.textContent='Envelope não aceito: '+e.message;}
     }
     if(ack.length&&visible())await api(route+'/sealed/ack',{method:'POST',data:{ids:ack}});
-   }catch(e){composer.hidden=true;notice.textContent=e.message;}finally{working=false;}
+    const receipts=await api(route+'/sealed/receipts');if(!visible())return;
+    await applySealedReceipts(user,own.session_id,id,receipts.items);
+    await drawHistory();
+   }catch(e){if(visible()){hideHistory();notice.textContent=e.message;}}finally{working=false;}
   }
   composer.onsubmit=async event=>{
    event.preventDefault();if(!visible()||working||!peer||composer.hidden)return;
    const text=draft.value.trim();if(!text||text.length>2000)return;
-   if(pending&&pending.text!==text){notice.textContent='Reenvie o mesmo texto pendente ou feche o canal para descartá-lo.';return;}
    working=true;sendButton.disabled=true;
    try{
-    const mode=await api(route+'/sealed'),currentPin=await getPin(user,own.session_id,id,peer.session_id);
-    if(!mode.ready||mode.peer_id!==peer.session_id||currentPin?.fingerprint!==pin.fingerprint)throw Error('Par cifrado indisponível.');
-    if(!pending)pending={text,envelope:await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:text})};
+    await checkPair();
+    const envelope=await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:text});
     if(!visible())return;
-    await api(route+'/sealed/messages',{method:'POST',data:pending.envelope});
-    if(!visible())return;
-    const row=el('div',undefined,'sealed-outgoing');row.append(el('small','Você · aceita pelo servidor'),el('p',text));feed.append(row);draft.value='';pending=null;notice.textContent='';
-   }catch(e){notice.textContent=e.message+' Nenhum envio em texto aberto será realizado.';}finally{working=false;sendButton.disabled=false;}
+    if(!await saveEnvelope(user,own.session_id,{envelope,created_at:Date.now(),expires_at:Math.min(own.expires_at,chat.expires_at,Date.now()+86400000)}))throw Error('Identificador em uso.');
+    draft.value='';await drawHistory();
+    await transmit(envelope);
+    if(visible()){notice.textContent='';await drawHistory();}
+   }catch(e){if(visible())notice.textContent=e.message+' Mensagens pendentes podem ser reenviadas no histórico. Sem envio em texto aberto.';}finally{working=false;sendButton.disabled=false;}
   };
   try{await load();if(visible())timer=setInterval(poll,3000);}
   catch(e){if(visible())notice.textContent=e.message;}
