@@ -1,6 +1,6 @@
 import {createPublicKey,verify,createHash} from 'node:crypto';
 import {isBlocked} from './safety.mjs';
-const VERSION='livrelocal-envelope-experimental-v1',DAY=86400000;
+const VERSION='livrelocal-envelope-experimental-v1',DAY=86400000,MAX_CIPHERTEXT=1500016,MAX_BATCH=2100000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function decode(value,min,max=min){
@@ -66,7 +66,7 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
   const now=clock(),p=requirePair(conversation,session,now);
   const fields=['version','conversation','id','sender','recipient','sender_fingerprint','recipient_fingerprint','salt','iv','ciphertext','signature'];
   if(!e||typeof e!=='object'||Array.isArray(e)||Object.keys(e).length!==fields.length||!fields.every(k=>Object.hasOwn(e,k))||e.version!==VERSION||e.conversation!==conversation||!UUID.test(e.id)||e.sender!==session||e.recipient!==p.peer.id||e.sender_fingerprint!==p.me.fingerprint||e.recipient_fingerprint!==p.peer.fingerprint)throw fail(400,'Envelope ou par de sessões inválido.');
-  decode(e.salt,32);decode(e.iv,12);decode(e.ciphertext,17,16384);const signature=decode(e.signature,64);
+  decode(e.salt,32);decode(e.iv,12);decode(e.ciphertext,17,MAX_CIPHERTEXT);const signature=decode(e.signature,64);
   const key=createPublicKey({key:JSON.parse(p.me.signing_key),format:'jwk'});
   if(!verify('sha256',Buffer.from(JSON.stringify([header(e),e.ciphertext])),{key,dsaEncoding:'ieee-p1363'},signature))throw fail(400,'Assinatura inválida.');
   const canonical=Object.fromEntries(fields.map(k=>[k,e[k]])),encoded=JSON.stringify(canonical),hash=createHash('sha256').update(encoded).digest('hex');
@@ -84,7 +84,13 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
  }
  function receive(conversation,session){
   const now=clock();requirePair(conversation,session,now);sweep(now);
-  return {items:[...records.values()].filter(r=>r.conversation===conversation&&r.recipient===session&&r.envelope).slice(0,20).map(r=>({envelope:r.envelope,created_at:r.created_at,expires_at:r.expires_at}))};
+  const items=[];let bytes=0;
+  for(const r of records.values()){
+   if(r.conversation!==conversation||r.recipient!==session||!r.envelope)continue;
+   if(items.length>=20||bytes+r.bytes>MAX_BATCH)break;
+   bytes+=r.bytes;items.push({envelope:r.envelope,created_at:r.created_at,expires_at:r.expires_at});
+  }
+  return {items};
  }
  function ack(conversation,session,ids){
   const now=clock();requirePair(conversation,session,now);sweep(now);
@@ -100,6 +106,7 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
  return {state,consent,revoke,send,receive,ack,receipts,sweep};
 }
 export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,json}){
+ let activeUploads=0;
  return async(req,res,path)=>{
   const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/sealed(?:\/(consent|messages|ack|receipts))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');
@@ -116,10 +123,14 @@ export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,js
   if(req.method==='GET'&&op==='messages')return json(res,200,queue.receive(id,session));
   if(req.method==='DELETE'&&op==='consent')return json(res,200,queue.revoke(id,session));
   if(req.method==='POST'&&op){
-   const input=await body(req,op==='messages'?25000:2048);
+   if(op==='messages'){
+    if(activeUploads>=4)throw fail(429,'Aguarde e tente novamente.');
+    activeUploads++;
+    try{const input=await body(req,2100000);if(current()!==session)throw fail(401,'Sessão alterada.');return json(res,201,queue.send(id,session,input));}finally{activeUploads--;}
+   }
+   const input=await body(req,2048);
    if(current()!==session)throw fail(401,'Sessão alterada.');
    if(op==='consent')return json(res,200,queue.consent(id,session,input.peer_id));
-   if(op==='messages')return json(res,201,queue.send(id,session,input));
    if(op==='ack')return json(res,200,queue.ack(id,session,input.ids));
   }
   throw fail(405,'Método não permitido.');

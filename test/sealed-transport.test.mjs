@@ -4,6 +4,8 @@ import {randomUUID,webcrypto} from 'node:crypto';
 import {openStore} from '../server/store.mjs';
 import {createSealedTransport} from '../server/sealed-transport.mjs';
 import {generateIdentity,identityFingerprint} from '../web/device-keys.js';
+import {encodeWav} from '../web/voice.js';
+import {packSealedContent,unpackSealedContent} from '../web/sealed-content.js';
 import {sealMessage,openMessage} from '../web/message-crypto.js';
 test('two-session consent, opaque delivery, signature and replay protection',async()=>{
  const db=openStore(),now=Date.now(),conv=randomUUID(),ids={};
@@ -41,6 +43,13 @@ test('two-session consent, opaque delivery, signature and replay protection',asy
   assert.throws(()=>q.receipts(conv,c.session),{status:404});
   assert.deepEqual(q.send(conv,a.session,e),receipt);
   const restarted=createSealedTransport(db,{clock:()=>now});assert.throws(()=>restarted.send(conv,a.session,e),{status:409});
+  const clip=encodeWav(new Int16Array(480000).buffer);
+  const media=await sealMessage({identity:a.identity,peer:b.peer,expectedFingerprint:b.peer.fingerprint,conversation:conv,id:randomUUID(),plaintext:packSealedContent(clip)},webcrypto);
+  const media2=await sealMessage({identity:a.identity,peer:b.peer,expectedFingerprint:b.peer.fingerprint,conversation:conv,id:randomUUID(),plaintext:packSealedContent(clip)},webcrypto);
+  q.send(conv,a.session,media);q.send(conv,a.session,media2);
+  const batch=q.receive(conv,b.session).items;assert.equal(batch.length,1);
+  assert.equal(unpackSealedContent(await openMessage({identity:b.identity,peer:a.peer,expectedFingerprint:a.peer.fingerprint,conversation:conv,envelope:batch[0].envelope},webcrypto)).duration_ms,30000);
+  q.ack(conv,b.session,[media.id]);assert.equal(q.receive(conv,b.session).items[0].envelope.id,media2.id);
   q.revoke(conv,b.session);assert.equal(q.state(conv,a.session).ready,false);assert.equal(q.state(conv,b.session).ready,false);
   q.consent(conv,a.session,b.session);q.consent(conv,b.session,a.session);
   db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(randomUUID(),'b','a',now);

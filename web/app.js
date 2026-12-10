@@ -1,3 +1,4 @@
+import {packSealedContent,unpackSealedContent,validateSealedMedia,MAX_SEALED_PHOTO} from '/sealed-content.js';
 import {saveEnvelope,readEnvelopes,pruneEnvelopes,markAccepted,applySealedReceipts,clearSealedRoom} from '/sealed-storage.js';
 import {verifyPeerKey,sealMessage,openMessage,openSentMessage} from '/message-crypto.js';
 import {getPin,confirmPin,forgetPin,prunePins} from '/peer-trust.js';
@@ -877,14 +878,79 @@ async function chatScreen(id,current){
   const dialog=el('dialog',undefined,'chat-action-dialog security-dialog');actionDialog=dialog;
   const area=el('div'),notice=status(),feed=el('div',undefined,'sealed-feed'),composer=el('form',undefined,'form'),draft=el('textarea');
   draft.maxLength=2000;draft.rows=2;draft.placeholder='Mensagem cifrada de teste';draft.required=true;
-  const sendButton=el('button','Enviar cifrada','primary');sendButton.type='submit';composer.append(field('Texto',draft),sendButton);composer.hidden=true;
+  const sendButton=el('button','Enviar cifrada','primary');sendButton.type='submit';const tools=el('div',undefined,'toolbar sealed-tools'),mediaPanel=el('div',undefined,'sealed-media-panel'),photoInput=el('input');photoInput.type='file';photoInput.accept='image/jpeg,image/png,image/webp';photoInput.hidden=true;
+  const photoButton=button('Foto',()=>photoInput.click()),stickerButton=button('Figurinha',chooseSticker),voiceButton=button('Gravar áudio',recordVoice);
+  tools.append(photoButton,stickerButton,voiceButton,photoInput);composer.append(field('Texto',draft),tools,mediaPanel,sendButton);composer.hidden=true;
   dialog.append(el('h2','Conversa cifrada experimental'),el('p','Canal separado para testes. Não auditado. Não envie dados sensíveis; o chat comum continua sem E2EE.'),area,feed,composer,notice,button('Fechar',()=>dialog.close()));
   shell.append(dialog);dialog.showModal();
-  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='';
+  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='',recorder=null,mediaBusy=false,mediaEpoch=0;
   const visible=()=>!stopped&&active()&&dialog.open&&dialog.isConnected;
-  function hideHistory(){feed.replaceChildren();lastSignature='';composer.hidden=true;}
-  function close(){stopped=true;clearInterval(timer);draft.value='';hideHistory();dialog.remove();if(actionDialog===dialog)actionDialog=null;}
+  function hideHistory(){cancelMedia();for(const a of feed.querySelectorAll('audio'))a.pause();feed.replaceChildren();lastSignature='';composer.hidden=true;}
+  function close(){stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',close);draft.value='';hideHistory();dialog.remove();if(actionDialog===dialog)actionDialog=null;}
   dialog.addEventListener('close',close,{once:true});
+  const previousDispose=disposeChat;disposeChat=()=>{close();previousDispose();};
+  function onVisibility(){if(document.hidden)cancelMedia();}
+  document.addEventListener('visibilitychange',onVisibility);window.addEventListener('pagehide',close,{once:true});
+  function cancelMedia(){
+   mediaEpoch++;recorder?.cancel();recorder=null;mediaBusy=false;
+   for(const a of mediaPanel.querySelectorAll('audio'))a.pause();
+   mediaPanel.replaceChildren();photoButton.disabled=stickerButton.disabled=voiceButton.disabled=false;sendButton.disabled=false;
+  }
+  function beginMedia(){
+   cancelMedia();mediaBusy=true;photoButton.disabled=stickerButton.disabled=voiceButton.disabled=true;sendButton.disabled=true;return mediaEpoch;
+  }
+  function chooseSticker(){
+   if(!visible()||working||mediaBusy||composer.hidden)return;
+   beginMedia();const grid=el('div',undefined,'sticker-grid');
+   for(const id of Object.keys(stickers)){
+    const b=button('',()=>{if(!visible()||working||composer.hidden)return;cancelMedia();sendContent({kind:'sticker',sticker:id});});b.append(stickerArt(id));grid.append(b);
+   }
+   mediaPanel.append(grid,button('Cancelar',cancelMedia));
+  }
+  photoInput.onchange=async()=>{
+   const file=photoInput.files?.[0];photoInput.value='';
+   if(!file||!visible()||working||mediaBusy||composer.hidden)return;
+   const epoch=beginMedia();
+   try{
+    const photo=await prepareChatPhoto(file);
+    if(!visible()||epoch!==mediaEpoch)return;
+    if(atob(photo).length>MAX_SEALED_PHOTO)throw Error('Foto maior que 512 KiB após compressão. Escolha uma menor.');
+    const content=await validateSealedMedia(unpackSealedContent(packSealedContent({kind:'photo',photo})));
+    if(!visible()||epoch!==mediaEpoch)return;
+    const img=el('img');img.alt='Prévia da foto';img.src='data:image/jpeg;base64,'+content.photo;
+    mediaPanel.append(img,el('small','Envie somente imagens autorizadas e adequadas às regras da plataforma.'),button('Enviar foto cifrada',()=>{if(working||!visible()||composer.hidden)return;cancelMedia();sendContent(content);}),button('Descartar',cancelMedia));
+   }catch(e){if(visible()&&epoch===mediaEpoch){cancelMedia();notice.textContent=e.message;}}
+  };
+  async function recordVoice(){
+   if(!visible()||working||mediaBusy||composer.hidden)return;
+   const epoch=beginMedia(),label=el('p','Solicitando microfone…');
+   mediaPanel.append(label,button('Cancelar',cancelMedia));
+   const current=captureVoice({
+    onProgress:ms=>{if(visible()&&epoch===mediaEpoch)label.textContent='Gravando '+voiceClock(ms)+' / 0:30';},
+    onDone:clip=>{
+     if(!visible()||epoch!==mediaEpoch)return;recorder=null;
+     if(clip.duration_ms<300){cancelMedia();notice.textContent='Gravação muito curta.';return;}
+     const audio=el('audio');audio.controls=true;audio.src=voiceURL(clip.audio);
+     mediaPanel.replaceChildren(el('p','Prévia · '+voiceClock(clip.duration_ms)),audio,button('Enviar áudio cifrado',()=>{if(working||!visible()||composer.hidden)return;cancelMedia();sendContent(clip);}),button('Descartar',cancelMedia));
+    },
+    onError:e=>{if(visible()&&epoch===mediaEpoch){cancelMedia();notice.textContent=e.message;}}
+   });recorder=current;
+   if(await current.start()&&visible()&&epoch===mediaEpoch&&recorder===current){
+    label.textContent='Gravando 0:00 / 0:30';
+    const stop=button('Parar',()=>{stop.disabled=true;label.textContent='Finalizando…';current.finish();});mediaPanel.append(stop);
+   }
+  }
+  function renderContent(row,content){
+   if(content.kind==='text')row.append(el('p',content.text));
+   else if(content.kind==='sticker')row.append(stickerArt(content.sticker));
+   else if(content.kind==='photo'){
+    const reveal=button('Mostrar foto cifrada',()=>{const image=el('img');image.src='data:image/jpeg;base64,'+content.photo;image.alt='Foto da conversa';reveal.replaceWith(image);});row.append(reveal);
+   }else if(content.kind==='voice'){
+    const audio=el('audio');audio.controls=true;audio.preload='none';audio.src=voiceURL(content.audio);audio.setAttribute('aria-label','Mensagem de voz cifrada');
+    audio.addEventListener('play',()=>{for(const other of dialog.querySelectorAll('audio'))if(other!==audio)other.pause();});
+    row.append(audio,el('small',voiceClock(content.duration_ms)));
+   }
+  }
   async function checkPair(){
    if(!visible()||!peer||!pin)throw Error('Par indisponível.');
    const mode=await api(route+'/sealed'),currentPin=await getPin(user,own.session_id,id,peer.session_id);
@@ -895,6 +961,7 @@ async function chatScreen(id,current){
    const rows=(await readEnvelopes(user,own.session_id,id)).filter(r=>r.sender===peer.session_id&&r.envelope.recipient===own.session_id||r.sender===own.session_id&&r.envelope.recipient===peer.session_id);
    const signature=JSON.stringify(rows.map(r=>[r.sender,r.id,r.status,r.created_at,r.expires_at]));
    if(!visible()||signature===lastSignature)return;
+   if([...feed.querySelectorAll('audio')].some(a=>!a.paused&&!a.ended))return;
    const fragment=document.createDocumentFragment();
    for(const item of rows){
     const outgoing=item.sender===own.session_id;
@@ -903,8 +970,8 @@ async function chatScreen(id,current){
     row.append(el('small',label));
     try{
      const plain=await (outgoing?openSentMessage:openMessage)({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
-     if(!plain.trim()||plain.length>2000)throw Error('Texto fora do limite.');
-     row.append(el('p',plain));
+     const content=unpackSealedContent(plain);
+     renderContent(row,content);
      if(outgoing&&item.status==='pending')row.append(button('Tentar novamente',()=>retry(item)));
     }catch{row.append(el('p','Envelope não pôde ser aberto.'));}
     if(item.created_at)row.append(el('small',new Date(item.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})));
@@ -978,7 +1045,7 @@ async function chatScreen(id,current){
      if(!visible())return;
      try{
       const plain=await openMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
-      if(!plain.trim()||plain.length>2000)throw Error('Texto fora do limite.');
+      await validateSealedMedia(unpackSealedContent(plain));
       if(!await saveEnvelope(user,own.session_id,item))throw Error('Mensagem repetida com conteúdo diferente.');
       ack.push(item.envelope.id);
      }catch(e){notice.textContent='Envelope não aceito: '+e.message;}
@@ -990,19 +1057,22 @@ async function chatScreen(id,current){
    }catch(e){if(visible()){hideHistory();notice.textContent=e.message;}}finally{working=false;}
   }
   composer.onsubmit=async event=>{
-   event.preventDefault();if(!visible()||working||!peer||composer.hidden)return;
-   const text=draft.value.trim();if(!text||text.length>2000)return;
+   event.preventDefault();if(mediaBusy)return;
+   const text=draft.value.trim();if(text)sendContent({kind:'text',text});
+  };
+  async function sendContent(content){
+   if(!visible()||working||mediaBusy||!peer||composer.hidden)return;
    working=true;sendButton.disabled=true;
    try{
     await checkPair();
-    const envelope=await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:text});
+    const envelope=await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:packSealedContent(content)});
     if(!visible())return;
     if(!await saveEnvelope(user,own.session_id,{envelope,created_at:Date.now(),expires_at:Math.min(own.expires_at,chat.expires_at,Date.now()+86400000)}))throw Error('Identificador em uso.');
-    draft.value='';await drawHistory();
+    if(content.kind==='text')draft.value='';await drawHistory();
     await transmit(envelope);
     if(visible()){notice.textContent='';await drawHistory();}
    }catch(e){if(visible())notice.textContent=e.message+' Mensagens pendentes podem ser reenviadas no histórico. Sem envio em texto aberto.';}finally{working=false;sendButton.disabled=false;}
-  };
+  }
   try{await load();if(visible())timer=setInterval(poll,3000);}
   catch(e){if(visible())notice.textContent=e.message;}
  }
