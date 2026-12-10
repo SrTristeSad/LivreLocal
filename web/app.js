@@ -14,7 +14,18 @@ let categories=[], account=null, revision=0;
 let disposeChat=()=>{};
 let availability='offline', presenceTimer=null, listingTimer=null, presenceQueue=Promise.resolve(), presenceEpoch=0;
 let soundContext=null,soundOwner=null,soundBaseline=false,lastChime=0;
-let inboxTimer=null,inboxEpoch=0,inboxBusy=false,inboxCounts=new Map(),inboxTotal=0;
+let inboxTimer=null,inboxEpoch=0,inboxBusy=false,inboxCounts=new Map(),inboxTotal=0,sealedCounts=new Map(),sealedTotal=0;
+let inboxAvailable=false,sealedAvailable=false;
+function openingPreference(user){
+ try{return localStorage.getItem('ll-chat-opening:'+user)==='sealed'?'sealed':'ordinary';}catch{return 'ordinary';}
+}
+function saveOpeningPreference(user,value){
+ if(!['ordinary','sealed'].includes(value))throw Error('Preferência inválida.');
+ localStorage.setItem('ll-chat-opening:'+user,value);
+}
+function preferredChat(id,user){
+ return (openingPreference(user)==='sealed'?'chat-cifrado/':'chat/')+id;
+}
 async function enableMessageSound(){
  if(!account)return false;
  const owner=account.id;
@@ -41,24 +52,47 @@ function chime(){
  }
 }
 function updateInboxBadges(){
- document.title=inboxTotal?'('+inboxTotal+') LivreLocal':'LivreLocal';
- for(const node of document.querySelectorAll('[data-inbox-total]')){node.hidden=!inboxTotal;node.textContent=String(inboxTotal);}
- for(const node of document.querySelectorAll('[data-inbox-thread]')){const n=inboxCounts.get(node.dataset.inboxThread)||0;node.hidden=!n;node.textContent=String(n);}
+ const total=(inboxAvailable?inboxTotal:0)+(sealedAvailable?sealedTotal:0);
+ document.title=total?'('+total+') LivreLocal':'LivreLocal';
+ for(const node of document.querySelectorAll('[data-inbox-total]')){node.hidden=!total;node.textContent=String(total);}
+ for(const node of document.querySelectorAll('[data-inbox-thread]')){const n=inboxAvailable?(inboxCounts.get(node.dataset.inboxThread)||0):0;node.hidden=!n;node.textContent=String(n);}
+ for(const node of document.querySelectorAll('[data-sealed-thread]')){const n=sealedAvailable?(sealedCounts.get(node.dataset.sealedThread)||0):0;node.hidden=!n;node.textContent=String(n);}
+ for(const node of document.querySelectorAll('[data-inbox-summary]')){
+  node.textContent='Comum: '+(inboxAvailable?inboxTotal:'indisponível')+' · Cifrado: '+(sealedAvailable?sealedTotal:'indisponível')+' · Aguardando recebimento';
+ }
 }
 function inboxBadge(id){
  const badge=el('span',undefined,'msg-unread');
  badge.hidden=true;if(id)badge.dataset.inboxThread=id;else badge.dataset.inboxTotal='1';
  badge.setAttribute('aria-label','Mensagens aguardando recebimento');return badge;
 }
+function sealedBadge(id){
+ const badge=el('span',undefined,'msg-unread sealed-unread');badge.hidden=true;badge.dataset.sealedThread=id;
+ badge.setAttribute('aria-label','Mensagens cifradas aguardando recebimento');return badge;
+}
 async function pollInbox(){
  if(!account||inboxBusy||document.hidden)return;
  const id=account.id,epoch=inboxEpoch;inboxBusy=true;
- try{const data=await api('/conversations/inbox');if(epoch!==inboxEpoch||account?.id!==id)return;
-  if(soundBaseline&&data.items.some(i=>i.pending>(inboxCounts.get(i.id)||0)))chime();soundBaseline=true;
-  inboxTotal=data.total;inboxCounts=new Map(data.items.map(i=>[i.id,i.pending]));updateInboxBadges();
- }catch(error){if(error.status===401&&epoch===inboxEpoch&&account?.id===id)expireLocalSession();}finally{if(epoch===inboxEpoch)inboxBusy=false;}
+ try{
+  const [ordinary,sealed]=await Promise.allSettled([api('/conversations/inbox'),api('/conversations/sealed-inbox')]);
+  if(epoch!==inboxEpoch||account?.id!==id)return;
+  if([ordinary,sealed].some(r=>r.status==='rejected'&&r.reason?.status===401)){expireLocalSession();return;}
+  let increased=false;
+  if(ordinary.status==='fulfilled'){
+   const data=ordinary.value;
+   if(inboxAvailable&&data.items.some(i=>i.pending>(inboxCounts.get(i.id)||0)))increased=true;
+   inboxTotal=data.total;inboxCounts=new Map(data.items.map(i=>[i.id,i.pending]));inboxAvailable=true;
+  }else inboxAvailable=false;
+  if(sealed.status==='fulfilled'){
+   const data=sealed.value;
+   if(sealedAvailable&&data.items.some(i=>i.pending>(sealedCounts.get(i.id)||0)))increased=true;
+   sealedTotal=data.total;sealedCounts=new Map(data.items.map(i=>[i.id,i.pending]));sealedAvailable=true;
+  }else sealedAvailable=false;
+  if(soundBaseline&&increased)chime();soundBaseline=true;
+  updateInboxBadges();
+ }finally{if(epoch===inboxEpoch)inboxBusy=false;}
 }
-function stopInbox(){disableMessageSound();clearInterval(inboxTimer);inboxTimer=null;inboxEpoch++;inboxBusy=false;inboxCounts=new Map();inboxTotal=0;updateInboxBadges();}
+function stopInbox(){disableMessageSound();clearInterval(inboxTimer);inboxTimer=null;inboxEpoch++;inboxBusy=false;inboxCounts=new Map();inboxTotal=0;sealedCounts=new Map();sealedTotal=0;inboxAvailable=sealedAvailable=false;updateInboxBadges();}
 function startInbox(){stopInbox();inboxTimer=setInterval(pollInbox,8000);pollInbox();}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollInbox();});
 const statusLabels={available:'Online — disponível',busy:'Online — indisponível',offline:'Offline'};
@@ -480,7 +514,12 @@ async function privateConversations(current){
   else alert('Não foi possível ativar o som neste navegador.');
  });sound.className='msg-sound-toggle';actions.append(sound,archive,iconButton('refresh','Atualizar conversas',()=>render()));
  top.append(chatBack('#inicio','Voltar ao início'),copy,actions);
- const tabs=el('div',undefined,'msg-tabs'),area=el('section',undefined,'conversation-list');shell.append(top,tabs,area);app.append(shell);
+ const user=account.id;
+ const preferences=el('div',undefined,'msg-preferences'),opening=select([['ordinary','Chat comum'],['sealed','Canal cifrado experimental']],'Modo preferido ao abrir uma conversa'),summary=el('small',undefined,'msg-inbox-summary');
+ opening.value=openingPreference(user);summary.dataset.inboxSummary='1';
+ opening.onchange=()=>{try{saveOpeningPreference(user,opening.value);}catch{opening.value=openingPreference(user);alert('Não foi possível salvar a preferência neste navegador.');}};
+ preferences.append(field('Abrir conversa por padrão',opening),summary,el('small','O modo cifrado não volta automaticamente ao chat comum.'));
+ const tabs=el('div',undefined,'msg-tabs'),area=el('section',undefined,'conversation-list');shell.append(top,preferences,tabs,area);app.append(shell);
  const labels={pending:'Aguardando resposta',accepted:'Conversa autorizada',declined:'Recusada',closed:'Encerrada'};
  try{
   const {items}=await api('/conversations');if(current!==revision)return;
@@ -499,16 +538,16 @@ async function privateConversations(current){
     const preview=last?(last.direction==='outgoing'?'Você: ':'')+(last.kind==='voice'?'🎙 Áudio':last.kind==='photo'?'📷 Foto':last.kind==='sticker'?'Figurinha':last.text||'Mensagem'):labels[item.status];
     info.append(el('strong',item.label),el('span',item.status==='accepted'?preview:labels[item.status],'msg-preview'));
     const time=new Date(lastTime(item)),today=new Date().toDateString()===time.toDateString();
-    meta.append(el('small',today?time.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):time.toLocaleDateString('pt-BR')),inboxBadge(item.id));
+    meta.append(el('small',today?time.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):time.toLocaleDateString('pt-BR')));
     const tools=el('div',undefined,'msg-thread-actions'),feedback=status();
     const choices=item.status==='pending'?(item.direction==='incoming'?[['accept','Aceitar'],['decline','Recusar']]:[['close','Cancelar']]):[];
     for(const [action,label] of choices){
      const b=button(label,async()=>{for(const c of tools.children)c.disabled=true;try{await api('/conversations/'+item.id,{method:'POST',data:{action}});if(current===revision)render();}catch(error){feedback.textContent=error.message;for(const c of tools.children)c.disabled=false;}});
      b.className=action==='accept'?'msg-action-accent':'msg-action-neutral';tools.append(b);
     }
-    if(item.status==='accepted'){const open=link('Abrir','#chat/'+item.id,'msg-open');open.setAttribute('aria-label','Abrir conversa com '+item.label);const sealed=link('Cifrado','#chat-cifrado/'+item.id,'msg-open sealed-open');sealed.setAttribute('aria-label','Abrir canal cifrado experimental com '+item.label);meta.append(open,sealed);}
+    if(item.status==='accepted'){const open=link('Comum','#chat/'+item.id,'msg-open msg-mode-link');open.setAttribute('aria-label','Abrir chat comum com '+item.label);open.append(inboxBadge(item.id));const sealed=link('Cifrado','#chat-cifrado/'+item.id,'msg-open sealed-open msg-mode-link');sealed.setAttribute('aria-label','Abrir canal cifrado experimental com '+item.label);sealed.append(sealedBadge(item.id));meta.append(open,sealed);}
     else if(item.status==='pending')info.append(el('small',item.direction==='incoming'?'Recebida':'Enviada'));
-    row.append(chatAvatar(item.label,item.avatar_url),info,meta);if(item.status==='accepted'){row.classList.add('msg-thread-open');row.addEventListener('click',e=>{if(!e.target.closest('a,button'))location.hash='chat/'+item.id;});}if(choices.length)row.append(tools);row.append(feedback);area.append(row);
+    row.append(chatAvatar(item.label,item.avatar_url),info,meta);if(item.status==='accepted'){row.classList.add('msg-thread-open');row.addEventListener('click',e=>{if(!e.target.closest('a,button'))location.hash=preferredChat(item.id,user);});}if(choices.length)row.append(tools);row.append(feedback);area.append(row);
    }
    updateInboxBadges();
   }
@@ -1175,7 +1214,7 @@ async function sealedChatScreen(id,current){
       ack.push(item.envelope.id);
      }catch(e){notice.textContent='Envelope não aceito: '+e.message;}
     }
-    if(ack.length&&visible())await api(route+'/sealed/ack',{method:'POST',data:{ids:ack}});
+    if(ack.length&&visible()){await api(route+'/sealed/ack',{method:'POST',data:{ids:ack}});pollInbox();}
     const receipts=await api(route+'/sealed/receipts');if(!visible())return;
     await applySealedReceipts(user,own.session_id,id,receipts.items);
     await drawHistory();

@@ -112,7 +112,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         if (origin !== expected) throw fail(403,'Origem não permitida.');
       }
       if(path==='/api/admin/private-reports'||path.startsWith('/api/admin/private-reports/')||/^\/api\/conversations\/[a-f0-9-]{36}\/(?:block|report)$/.test(path))return await privateSafety(req,res,path);
-      if(/^\/api\/conversations\/[a-f0-9-]{36}\/sealed(?:\/(?:consent|messages|ack|receipts))?$/.test(path))return await sealed(req,res,path);
+      if(path==='/api/conversations/sealed-inbox'||/^\/api\/conversations\/[a-f0-9-]{36}\/sealed(?:\/(?:consent|messages|ack|receipts))?$/.test(path))return await sealed(req,res,path);
       if(path==='/api/me/keys'||path==='/api/me/keys/challenge'||/^\/api\/conversations\/[a-f0-9-]{36}\/keys$/.test(path))return await deviceKeys(req,res,path);
       if(path==='/api/conversations/inbox'||/^\/api\/conversations\/[a-f0-9-]{36}\/activity$/.test(path)||/^\/api\/conversations\/[a-f0-9-]{36}\/messages(?:\/(?:ack|receipts))?$/.test(path))return await messages(req,res,path);
       if(path==='/api/conversations'||path.startsWith('/api/conversations/'))return await conversations(req,res,path);

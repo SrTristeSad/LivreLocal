@@ -103,11 +103,26 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
   const now=clock(),p=requirePair(conversation,session,now);sweep(now);
   return {items:[...records.values()].filter(r=>r.conversation===conversation&&r.sender===session&&r.recipient===p.peer.id&&r.delivered_at!==undefined).map(r=>({id:r.id,delivered_at:r.delivered_at}))};
  }
- return {state,consent,revoke,send,receive,ack,receipts,sweep};
+ function inbox(session){
+  const now=clock();
+  if(!device(session,now))return {total:0,items:[]};
+  sweep(now);
+  const counts=new Map();
+  for(const r of records.values())if(r.recipient===session&&r.envelope)counts.set(r.conversation,(counts.get(r.conversation)||0)+1);
+  return {total:[...counts.values()].reduce((a,b)=>a+b,0),items:[...counts].map(([id,pending])=>({id,pending}))};
+ }
+ return {state,consent,revoke,send,receive,ack,receipts,inbox,sweep};
 }
 export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,json}){
  let activeUploads=0;
  return async(req,res,path)=>{
+  if(path==='/api/conversations/sealed-inbox'){
+   if(req.method!=='GET')throw fail(405,'Método não permitido.');
+   const now=clock(),user=requireAccount(req,now).id,hash=sessionHash(req);
+   const current=db.prepare('SELECT d.id FROM session_devices d JOIN sessions s ON s.token_hash=d.token_hash WHERE s.token_hash=? AND s.account_id=? AND s.expires_at>?').get(hash,user,now);
+   if(!current)throw fail(401,'Sessão expirada.');
+   return json(res,200,queue.inbox(current.id));
+  }
   const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/sealed(?:\/(consent|messages|ack|receipts))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');
   const user=requireAccount(req,clock()).id,hash=sessionHash(req),id=match[1];

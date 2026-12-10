@@ -50,7 +50,9 @@ test('two-session consent, opaque delivery, signature and replay protection',asy
   const batch=q.receive(conv,b.session).items;assert.equal(batch.length,1);
   assert.equal(unpackSealedContent(await openMessage({identity:b.identity,peer:a.peer,expectedFingerprint:a.peer.fingerprint,conversation:conv,envelope:batch[0].envelope},webcrypto)).duration_ms,30000);
   q.ack(conv,b.session,[media.id]);assert.equal(q.receive(conv,b.session).items[0].envelope.id,media2.id);
-  q.revoke(conv,b.session);assert.equal(q.state(conv,a.session).ready,false);assert.equal(q.state(conv,b.session).ready,false);
+  assert.equal(q.inbox(b.session).total,1);
+  q.revoke(conv,b.session);
+  assert.equal(q.inbox(b.session).total,0);assert.equal(q.state(conv,a.session).ready,false);assert.equal(q.state(conv,b.session).ready,false);
   q.consent(conv,a.session,b.session);q.consent(conv,b.session,a.session);
   db.prepare('INSERT INTO blocks VALUES (?,?,?,?)').run(randomUUID(),'b','a',now);
   assert.throws(()=>q.receive(conv,b.session),{status:404});
