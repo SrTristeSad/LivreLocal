@@ -39,7 +39,7 @@ function wav(value){
  if(ascii(0,4)!=='RIFF'||v.getUint32(4,true)!==a.length-8||ascii(8,8)!=='WAVEfmt '||v.getUint32(16,true)!==16||v.getUint16(20,true)!==1||v.getUint16(22,true)!==1||v.getUint32(24,true)!==16000||v.getUint32(28,true)!==32000||v.getUint16(32,true)!==2||v.getUint16(34,true)!==16||ascii(36,4)!=='data'||v.getUint32(40,true)!==a.length-44)invalid();
  return {kind:'voice',audio:value,duration_ms:Math.round((a.length-44)/32)};
 }
-export function normalizeSealedContent(input){
+function normalizeBody(input){
  if(!input||typeof input!=='object'||Array.isArray(input))invalid();
  switch(input.kind){
   case 'text':if(typeof input.text!=='string'||!input.text.trim()||input.text.length>2000)invalid();return {kind:'text',text:input.text};
@@ -48,6 +48,16 @@ export function normalizeSealedContent(input){
   case 'voice':return wav(input.audio);
   default:invalid();
  }
+}
+const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+export function normalizeSealedContent(input){
+ const content=normalizeBody(input);
+ if(input.reply_to!==undefined){
+  const r=input.reply_to;
+  if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==2||typeof r.sender!=='string'||typeof r.id!=='string'||!UUID.test(r.sender)||!UUID.test(r.id))invalid();
+  content.reply_to={sender:r.sender,id:r.id};
+ }
+ return content;
 }
 export function packSealedContent(input){return PREFIX+JSON.stringify(normalizeSealedContent(input));}
 export function unpackSealedContent(plaintext){

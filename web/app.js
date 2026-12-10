@@ -1,5 +1,5 @@
 import {packSealedContent,unpackSealedContent,validateSealedMedia,MAX_SEALED_PHOTO} from '/sealed-content.js';
-import {saveEnvelope,readEnvelopes,pruneEnvelopes,markAccepted,applySealedReceipts,clearSealedRoom} from '/sealed-storage.js';
+import {saveEnvelope,readEnvelopes,pruneEnvelopes,markAccepted,applySealedReceipts,clearSealedRoom,deleteSealedMessage} from '/sealed-storage.js';
 import {verifyPeerKey,sealMessage,openMessage,openSentMessage} from '/message-crypto.js';
 import {getPin,confirmPin,forgetPin,prunePins} from '/peer-trust.js';
 import {localDeviceKey,prepareIdentity,identityFingerprint,signEnrollment} from '/device-keys.js';
@@ -913,7 +913,8 @@ async function sealedChatScreen(id,current){
   tools.append(photoButton,emojiButton,stickerButton,voiceButton,photoInput);
   const composeRow=el('div',undefined,'sealed-compose-row');
   draft.setAttribute('aria-label','Mensagem cifrada');sendButton.replaceChildren(chatIcon('send'));sendButton.setAttribute('aria-label','Enviar cifrada');sendButton.title='Enviar cifrada';
-  composeRow.append(tools,draft,sendButton);composer.append(mediaPanel,composeRow);composer.hidden=true;
+  const replyBar=el('div',undefined,'chat-reply-bar');replyBar.hidden=true;
+  composeRow.append(tools,draft,sendButton);composer.append(replyBar,mediaPanel,composeRow);composer.hidden=true;
   const banner=el('div',undefined,'sealed-mode-banner');banner.append(chatIcon('lock'),el('span','Canal experimental separado • Não auditado. Não envie dados sensíveis.'));
   area.className='sealed-settings';notice.classList.add('chat-feedback');feed.setAttribute('aria-label','Histórico cifrado');feed.tabIndex=0;
   composer.classList.add('sealed-composer');
@@ -921,9 +922,9 @@ async function sealedChatScreen(id,current){
   const blockButton=button('Bloquear contato',async()=>{if(!visible()||working||!chat||!confirm('Bloquear este contato e encerrar as conversas?'))return;working=true;cancelMedia();try{await api(route+'/block',{method:'POST'});if(visible())location.hash='mensagens';}catch(e){notice.textContent=e.message;}finally{working=false;}});
   const controls=el('div',undefined,'sealed-top-controls');controls.append(refreshButton,blockButton);
   dialog.append(top,banner,controls,area,feed,notice,composer);app.append(dialog);
-  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='',recorder=null,mediaBusy=false,mediaEpoch=0,lastMode=null;
+  let timer=null,working=false,stopped=false,own,identity,peer,pin,lastSignature='',recorder=null,mediaBusy=false,mediaEpoch=0,lastMode=null,replyTarget=null,messageDialog=null;
   const visible=()=>!stopped&&active()&&dialog.isConnected;
-  function hideHistory(){cancelMedia();for(const a of feed.querySelectorAll('audio'))a.pause();feed.replaceChildren();lastSignature='';composer.hidden=true;}
+  function hideHistory(){clearReply();closeMessageDialog();cancelMedia();for(const a of feed.querySelectorAll('audio'))a.pause();feed.replaceChildren();lastSignature='';composer.hidden=true;}
   function close(){if(stopped)return;stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',close);draft.value='';hideHistory();dialog.remove();}
   disposeChat=close;
   function onVisibility(){if(document.hidden){cancelMedia();for(const a of feed.querySelectorAll('audio'))a.pause();}else poll();}
@@ -987,6 +988,61 @@ async function sealedChatScreen(id,current){
     const stop=button('Parar',()=>{stop.disabled=true;label.textContent='Finalizando…';current.finish();});mediaPanel.append(stop);
    }
   }
+  function clearReply(){replyTarget=null;replyBar.hidden=true;replyBar.replaceChildren();}
+  function preview(content){return messagePreview(content);}
+  function closeMessageDialog(){
+   if(messageDialog){const d=messageDialog;messageDialog=null;if(d.open)d.close();d.remove();}
+  }
+  function chooseReply(item,content){
+   if(!visible()||composer.hidden||working||mediaBusy)return;
+   replyTarget={sender:item.sender,id:item.id};
+   const info=el('div');info.append(el('strong','Respondendo a '+(item.sender===own.session_id?'você':chat.label)),el('span',preview(content)));
+   const cancel=button('×',clearReply);cancel.setAttribute('aria-label','Cancelar resposta');
+   replyBar.replaceChildren(info,cancel);replyBar.hidden=false;draft.focus();
+  }
+  function reportMessage(item,content,d){
+   const reason=select(reasons,'Motivo da denúncia'),detail=el('textarea');detail.maxLength=500;detail.rows=3;
+   const include=el('input');include.type='checkbox';include.checked=false;
+   const consent=el('label',undefined,'private-consent');
+   consent.append(include,el('span','Autorizar o envio de uma cópia decifrada desta mensagem à moderação'));
+   const reportStatus=status();
+   const submit=button('Enviar denúncia',async()=>{
+    if(!visible()||working||messageDialog!==d)return;
+    if(include.checked&&!confirm('Compartilhar esta mensagem decifrada com a moderação? A cópia ficará armazenada separadamente e deixará de estar protegida pelo canal cifrado.'))return;
+    working=true;submit.disabled=true;
+    try{
+     await checkPair();
+     if(!visible()||messageDialog!==d)return;
+     let evidence;
+     if(include.checked)evidence=content.kind==='text'?{text:content.text}:content.kind==='sticker'?{sticker:content.sticker}:content.kind==='photo'?{photo:content.photo}:{audio:content.audio};
+     await api(route+'/report',{method:'POST',data:{message_id:item.id,kind:content.kind,reason:reason.value,detail:detail.value,share_evidence:include.checked,evidence}});
+     if(visible()){closeMessageDialog();notice.textContent='Denúncia enviada. Nenhuma outra mensagem foi compartilhada.';}
+    }catch(e){if(visible())reportStatus.textContent=e.message;}
+    finally{working=false;submit.disabled=false;}
+   });
+   d.replaceChildren(el('h2','Denunciar mensagem cifrada'),el('p','O relato será enviado à moderação. Por padrão, o conteúdo da mensagem não é incluído. A evidência voluntária não comprova autoria.'),field('Motivo',reason),field('Descrição opcional',detail),consent,submit,button('Cancelar',closeMessageDialog),reportStatus);
+  }
+  function messageActions(item,content){
+   if(!visible()||working||mediaBusy||messageDialog||composer.hidden)return;
+   const d=el('dialog',undefined,'chat-action-dialog');messageDialog=d;
+   d.append(el('h2','Opções da mensagem'),el('p',preview(content),'action-preview'),button('Responder',()=>{closeMessageDialog();chooseReply(item,content);}));
+   if(content.kind==='text')d.append(button('Copiar texto',async()=>{
+    try{await navigator.clipboard.writeText(content.text);if(visible()){closeMessageDialog();notice.textContent='Texto copiado.';}}
+    catch{if(visible())notice.textContent='Não foi possível acessar a área de transferência.';}
+   }));
+   if(item.sender!==own.session_id)d.append(button('Denunciar mensagem',()=>reportMessage(item,content,d)));
+   d.append(button('Apagar para mim',async()=>{
+    if(!visible()||working||!confirm('Apagar a cópia deste navegador? Isso não apaga a mensagem do outro dispositivo nem cancela uma entrega já enviada.'))return;
+    working=true;
+    try{
+     for(const audio of feed.querySelectorAll('audio'))audio.pause();
+     await deleteSealedMessage(user,own.session_id,id,item.sender,item.id);
+     if(replyTarget?.id===item.id&&replyTarget.sender===item.sender)clearReply();
+     closeMessageDialog();lastSignature='';await drawHistory();notice.textContent='Mensagem apagada neste navegador.';
+    }catch(e){if(visible())notice.textContent=e.message;}finally{working=false;}
+   }),button('Cancelar',closeMessageDialog));
+   d.addEventListener('close',()=>{if(messageDialog===d)messageDialog=null;d.remove();},{once:true});dialog.append(d);d.showModal();
+  }
   function renderContent(row,content){
    if(content.kind==='text')row.append(el('p',content.text));
    else if(content.kind==='sticker')row.append(stickerArt(content.sticker));
@@ -1009,16 +1065,32 @@ async function sealedChatScreen(id,current){
    const signature=JSON.stringify(rows.map(r=>[r.sender,r.id,r.status,r.created_at,r.expires_at]));
    if(!visible()||signature===lastSignature)return;
    if([...feed.querySelectorAll('audio')].some(a=>!a.paused&&!a.ended))return;
-   const fragment=document.createDocumentFragment();
+   const fragment=document.createDocumentFragment(),decoded=new Map();
+   for(const item of rows){
+    if(!visible())return;
+    try{
+     const plain=await (item.sender===own.session_id?openSentMessage:openMessage)({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
+     decoded.set(item.sender+':'+item.id,unpackSealedContent(plain));
+    }catch{}
+   }
    for(const item of rows){
     const outgoing=item.sender===own.session_id;
-    const row=el('div',undefined,outgoing?'sealed-outgoing':'sealed-incoming');
+    const row=el('div',undefined,outgoing?'sealed-outgoing':'sealed-incoming');row.id='sealed-'+item.sender+'-'+item.id;row.tabIndex=-1;
     const label=outgoing?(item.status==='delivered'?'Você · recebida ✓✓':item.status==='accepted'?'Você · aceita pelo servidor ✓':'Você · pendente'):'Contato · cifrada';
     row.append(el('small',label));
     try{
-     const plain=await (outgoing?openSentMessage:openMessage)({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
-     const content=unpackSealedContent(plain);
+     const content=decoded.get(item.sender+':'+item.id);
+     if(!content)throw Error('Envelope indisponível.');
+     if(content.reply_to){
+      const r=content.reply_to,original=decoded.get(r.sender+':'+r.id);
+      const quote=button('',()=>{
+       const target=document.getElementById('sealed-'+r.sender+'-'+r.id);
+       if(target){target.scrollIntoView({block:'center',behavior:'smooth'});target.focus({preventScroll:true});}
+      });quote.className='chat-quote';quote.disabled=!original;
+      quote.append(el('strong',original?(r.sender===own.session_id?'Você':chat.label):'Resposta'),el('span',original?preview(original):'Mensagem original indisponível'));row.append(quote);
+     }
      renderContent(row,content);
+     const actions=iconButton('more','Opções desta mensagem',()=>messageActions(item,content));actions.classList.add('sealed-message-actions');row.append(actions);
      if(outgoing&&item.status==='pending')row.append(button('Tentar novamente',()=>retry(item)));
     }catch{row.append(el('p','Envelope não pôde ser aberto.'));}
     if(item.created_at)row.append(el('small',new Date(item.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})));
@@ -1119,10 +1191,10 @@ async function sealedChatScreen(id,current){
    working=true;sendButton.disabled=true;
    try{
     await checkPair();
-    const envelope=await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:packSealedContent(content)});
+    const envelope=await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:packSealedContent({...content,...(replyTarget?{reply_to:{...replyTarget}}:{})})});
     if(!visible())return;
     if(!await saveEnvelope(user,own.session_id,{envelope,created_at:Date.now(),expires_at:Math.min(own.expires_at,chat.expires_at,Date.now()+86400000)}))throw Error('Identificador em uso.');
-    if(content.kind==='text')draft.value='';await drawHistory();
+    clearReply();if(content.kind==='text')draft.value='';await drawHistory();
     await transmit(envelope);
     if(visible()){notice.textContent='';await drawHistory();}
    }catch(e){if(visible())notice.textContent=e.message+' Mensagens pendentes podem ser reenviadas no histórico. Sem envio em texto aberto.';}finally{working=false;sendButton.disabled=false;}

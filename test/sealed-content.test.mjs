@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import {encodeWav} from '../web/voice.js';
@@ -21,4 +22,14 @@ test('typed encrypted content, legacy text, strict media limits',async()=>{
  assert.throws(()=>round(encodeWav(new Int16Array(480001).buffer)));
  const corrupt=Buffer.from(voice.audio,'base64');corrupt.writeUInt16LE(2,22);
  assert.throws(()=>round({kind:'voice',audio:corrupt.toString('base64')}));
+});
+
+test('reply references are normalized without embedding original content',()=>{
+ const reply_to={sender:randomUUID(),id:randomUUID()};
+ const packed=packSealedContent({kind:'text',text:'Resposta',reply_to});
+ assert.deepEqual(unpackSealedContent(packed),{kind:'text',text:'Resposta',reply_to});
+ assert.throws(()=>packSealedContent({kind:'text',text:'x',reply_to:{...reply_to,text:'original'}}));
+ assert.throws(()=>packSealedContent({kind:'text',text:'x',reply_to:{sender:'invalid',id:reply_to.id}}));
+ assert.throws(()=>packSealedContent({kind:'text',text:'x',reply_to:null}));
+ assert.deepEqual(unpackSealedContent(packSealedContent({kind:'sticker',sticker:'hello',reply_to})),{kind:'sticker',sticker:'hello',reply_to});
 });

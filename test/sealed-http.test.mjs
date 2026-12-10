@@ -38,6 +38,14 @@ test('HTTP routes: sealed transport is separate and session-authorized',async t=
  assert.deepEqual(unpackSealedContent(await openMessage({identity:devices.b.identity,peer:devices.a.peer,expectedFingerprint:devices.a.peer.fingerprint,conversation:conv,envelope:incoming[0].envelope},webcrypto)),{kind:'sticker',sticker:'hello'});
  assert.equal((await call('b',route+'/sealed/ack','POST',{ids:[e.id]})).status,200);
  assert.equal((await (await call('a',route+'/sealed/receipts')).json()).items[0].id,e.id);
+ const report={message_id:e.id,kind:'sticker',reason:'harassment',detail:'Teste'};
+ assert.equal((await call('c',route+'/report','POST',report)).status,404);
+ assert.equal((await call('b',route+'/report','POST',{...report,evidence:{sticker:'hello'}})).status,400);
+ assert.equal((await call('b',route+'/report','POST',report)).status,201);
+ assert.equal(db.prepare('SELECT evidence FROM private_reports WHERE message_id=?').get(e.id).evidence,null);
+ const otherReport={...report,message_id:randomUUID(),share_evidence:true,evidence:{sticker:'hello'}};
+ assert.equal((await call('b',route+'/report','POST',otherReport)).status,201);
+ assert.deepEqual(JSON.parse(db.prepare('SELECT evidence FROM private_reports WHERE message_id=?').get(otherReport.message_id).evidence),{sticker:'hello'});
  assert.equal((await call('b',route+'/sealed/consent','DELETE')).status,200);
  assert.equal((await call('a',route+'/sealed/messages','POST',e)).status,409);
  const asset=await fetch(base+'/app.js');assert.equal(asset.status,200);assert.match(await asset.text(),/function sealedChatScreen/);
