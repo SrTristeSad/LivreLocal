@@ -9,9 +9,13 @@
   "scripts": {
     "start": "node server/index.mjs",
     "test": "node --test",
-    "moderator": "node server/moderator-cli.mjs"
+    "moderator": "node server/moderator-cli.mjs",
+    "test:browser": "node scripts/browser-smoke.mjs"
   },
   "dependencies": {
     "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
   }
 }

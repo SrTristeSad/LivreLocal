@@ -13,3 +13,11 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node --check web/app.js && node --check web/chat-storage.js && node --check web/stickers.js && node --check web/voice.js && node --check web/voice-worklet.js && node --check web/device-keys.js && node --check web/key-protocol.js && node --check web/message-crypto.js && node --check web/peer-trust.js && node --check web/sealed-storage.js && node --check web/sealed-content.js
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-diagnostics
+          path: browser-artifacts/
+          if-no-files-found: ignore

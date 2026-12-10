@@ -9,10 +9,9 @@ Node.js 22.13 ou superior. Instale a dependência de processamento de imagens Sh
 ```sh
 npm install
 npm start
-npm test
 ```
 
-Abra http://127.0.0.1:3000.
+Abra http://127.0.0.1:3000. No Windows, execute `iniciar-local.bat` na pasta extraída do repositório. Ele instala as dependências de execução se necessário e inicia o servidor local; não altera o firewall nem expõe o serviço à rede.
 
 ## Núcleo da API — desenvolvimento local
 
@@ -174,3 +173,17 @@ Responder inclui apenas sender e id da mensagem original dentro do conteúdo cif
 ### Notificações e preferência de abertura
 
 GET /api/conversations/sealed-inbox retorna exclusivamente contagens de envelopes pendentes da sessão autenticada; sessões sem chaves retornam zero, e sessões de outra pessoa ou outro dispositivo não recebem contagens do destinatário. A consulta remove entregas expiradas/revogadas/bloqueadas pela manutenção da fila. A lista mostra contadores independentes nos links Comum e Cifrado, total combinado na aba e na entrada Mensagens, e indica indisponibilidade de cada consulta. O aviso sonoro opcional usa os dois contadores (sem prévia do conteúdo) durante consulta em aba visível; não há notificações push, leitura humana ou garantia de aviso a cada mensagem. Preferência local por conta e navegador determina o clique na linha da conversa, mantendo links explícitos para ambos os modos. Se o cifrado estiver indisponível, a rota cifrada permanece selecionada e não abre o chat comum automaticamente. Preferência não significa exigência de criptografia para todas as mensagens, nem é sincronizada. Testes HTTP cobrem contagens por sessão e ACK, além da revogação nos testes da fila. Ainda não houve validação visual ou auditagem criptográfica.
+
+### Validação em navegador e roteiro de teste local
+
+A CI executa os testes Node e um teste de ponta a ponta Chromium via Playwright, usando banco temporário e três contas fictícias isoladas. O fluxo cobre cadastro, nome, anúncio, aprovação, solicitação/aceite, entrega comum, geração e conferência de chaves, consentimento mútuo, entrega cifrada, recibo, reabertura do histórico e verificação de largura móvel. Em falha, a CI tenta anexar capturas de diagnóstico com dados fictícios.
+
+Para executar manualmente, com Node 22.13+:
+```sh
+npm install
+npm test
+npx playwright install chromium
+npm run test:browser
+```
+
+Em Linux pode ser necessário instalar dependências de sistema do Chromium com `npx playwright install --with-deps chromium`. Os testes não substituem auditoria ou validação física de microfone/câmera. Para experimentar o site, use duas janelas com perfis independentes e uma conta moderadora separada; crie um anúncio de amizade, aprove-o conforme a seção Moderação local e aceite a solicitação. O navegador deve usar localhost para as APIs criptográficas e de microfone. Não use dados reais. A base é um protótipo de teste local: as categorias adultas continuam desativadas e a implantação pública não está autorizada por este roteiro.
