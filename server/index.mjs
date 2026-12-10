@@ -35,4 +35,11 @@ export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false
  timer.unref();server.once('close',()=>{clearInterval(timer);db.close();});
  return server;
 }
-if(process.argv[1]===fileURLToPath(import.meta.url))makeServer({dbPath:process.env.DB_PATH||'data/livrelocal.sqlite'}).listen(Number(process.env.PORT||3000),'127.0.0.1',()=>console.log('LivreLocal: http://127.0.0.1:'+(process.env.PORT||3000)));
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||3000);
+ if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT inválida.');
+ if(!['127.0.0.1','0.0.0.0','::1'].includes(host))throw Error('HOST inválido.');
+ const server=makeServer({dbPath:process.env.DB_PATH||'data/livrelocal.sqlite'});
+ server.listen(port,host,()=>console.log('LivreLocal: porta '+port+' (escuta '+host+')'));
+ for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{server.close();server.closeIdleConnections();});
+}

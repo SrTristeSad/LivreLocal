@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,3 +21,30 @@ jobs:
           name: browser-diagnostics
           path: browser-artifacts/
           if-no-files-found: ignore
+  docker-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n instalar.sh && bash -n gerenciar.sh
+      - run: bash instalar.sh
+      - run: |
+          docker compose exec -T app node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:3000';
+          const response=await fetch(base+'/api/auth/register',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'docker@example.test',password:'teste-docker-12345'})});
+          assert.equal(response.status,201);
+          JS
+          docker compose down
+          bash gerenciar.sh iniciar
+          docker compose exec -T app node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:3000';
+          const response=await fetch(base+'/api/auth/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'docker@example.test',password:'teste-docker-12345'})});
+          assert.equal(response.status,200);
+          JS
+          docker compose exec -T app node -e "if(process.getuid()===0)process.exit(1)"
+          test "$(docker compose port app 3000)" = "127.0.0.1:3080"
+      - if: failure()
+        run: docker compose logs --tail=100 app
+      - if: always()
+        run: docker compose down -v

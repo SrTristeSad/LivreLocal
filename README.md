@@ -2,6 +2,10 @@
 
 Classificados pessoais temporários e comunidade.
 
+## Instalação Ubuntu / aaPanel (privada)
+
+Com Docker Engine e Compose v2 instalados, execute `bash instalar.sh` na pasta do repositório. O serviço fica disponível apenas em 127.0.0.1:3080 da VPS, acessível via túnel SSH. Consulte [o guia de instalação](docs/INSTALACAO.md) para conectar pelo Windows, conceder moderação e administrar o serviço. Não é uma instalação pública.
+
 ## Teste local
 
 Node.js 22.13 ou superior. Instale a dependência de processamento de imagens Sharp.

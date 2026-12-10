@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+.env
+.env.*
+data
+*.sqlite
+*.sqlite-*
+browser-artifacts
+coverage
+test
+scripts
