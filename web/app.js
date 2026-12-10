@@ -1,4 +1,5 @@
-import {verifyPeerKey} from '/message-crypto.js';
+import {saveEnvelope,readEnvelopes,pruneEnvelopes} from '/sealed-storage.js';
+import {verifyPeerKey,sealMessage,openMessage} from '/message-crypto.js';
 import {getPin,confirmPin,forgetPin,prunePins} from '/peer-trust.js';
 import {localDeviceKey,prepareIdentity,identityFingerprint,signEnrollment} from '/device-keys.js';
 import {captureVoice,voiceClock,voiceURL,waveform} from '/voice.js';
@@ -871,7 +872,103 @@ async function chatScreen(id,current){
   }
   try{await load();}catch(error){if(visible())notice.textContent=error.message;}
  }
- options.append(button('Códigos de segurança',()=>{menu.open=false;showSecurity();}),button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
+ async function showSealed(){
+  if(!active()||chat?.status!=='accepted'||actionDialog?.open)return;
+  const dialog=el('dialog',undefined,'chat-action-dialog security-dialog');actionDialog=dialog;
+  const area=el('div'),notice=status(),feed=el('div',undefined,'sealed-feed'),composer=el('form',undefined,'form'),draft=el('textarea');
+  draft.maxLength=2000;draft.rows=2;draft.placeholder='Mensagem cifrada de teste';draft.required=true;
+  const sendButton=el('button','Enviar cifrada','primary');sendButton.type='submit';composer.append(field('Texto',draft),sendButton);composer.hidden=true;
+  dialog.append(el('h2','Conversa cifrada experimental'),el('p','Canal separado para testes de texto. Não é auditado; o chat comum permanece sem E2EE. Não envie dados sensíveis.'),area,feed,composer,notice,button('Fechar',()=>dialog.close()));
+  shell.append(dialog);dialog.showModal();
+  let timer=null,working=false,stopped=false,pending=null,own,identity,peer,pin;
+  const visible=()=>!stopped&&active()&&dialog.open&&dialog.isConnected;
+  const seen=new Set();
+  function close(){stopped=true;clearInterval(timer);draft.value='';feed.replaceChildren();dialog.remove();if(actionDialog===dialog)actionDialog=null;}
+  dialog.addEventListener('close',close,{once:true});
+  async function load(){
+   const state=await api('/me/keys');if(!visible())return;
+   if(state.account_id!==user||!state.key)throw Error('Gere suas chaves em Dispositivos conectados.');
+   const local=await localDeviceKey(user,state.session_id);
+   if(!local||await identityFingerprint(local)!==state.key.fingerprint)throw Error('Identidade local indisponível.');
+   own=state;identity=local;
+   const result=await api(route+'/keys');if(!visible())return;
+   const trusted=[];
+   for(const p of result.items){
+    const candidate=await getPin(user,own.session_id,id,p.session_id);
+    if(candidate){try{await verifyPeerKey(p,candidate.fingerprint);trusted.push({peer:p,pin:candidate});}catch{}}
+   }
+   const mode=await api(route+'/sealed');if(!visible())return;
+   area.replaceChildren();composer.hidden=true;peer=null;pin=null;
+   if(mode.peer_id){
+    const chosen=trusted.find(t=>t.peer.session_id===mode.peer_id);
+    area.append(el('p',mode.ready?'Duas sessões aceitaram o canal experimental.':'Aguardando aceite do outro dispositivo.'));
+    const revoke=button('Desativar canal cifrado',async()=>{
+     if(!visible()||working||!confirm('Desativar o par? Entregas cifradas pendentes serão descartadas.'))return;
+     working=true;try{await api(route+'/sealed/consent',{method:'DELETE'});feed.replaceChildren();seen.clear();pending=null;await load();}catch(e){notice.textContent=e.message;}finally{working=false;}
+    });area.append(revoke);
+    if(!chosen){area.append(el('p','A chave deste dispositivo não está conferida. Verifique os códigos de segurança antes de continuar.'));return;}
+    peer=chosen.peer;pin=chosen.pin;composer.hidden=!mode.ready;
+    if(mode.ready){
+     await pruneEnvelopes();
+     for(const item of await readEnvelopes(user,own.session_id,id))if(item.sender===peer.session_id)await displayIncoming(item.envelope);
+    }
+   }else{
+    if(!trusted.length){area.append(el('p','Confira o código do contato no menu Códigos de segurança antes de ativar.'));return;}
+    const choice=select(trusted.map(t=>[t.peer.session_id,'Sessão '+t.peer.session_id.slice(0,8)]),'Dispositivo conferido');
+    const activate=button('Aceitar canal experimental',async()=>{
+     if(!visible()||working||!confirm('Ativar apenas para esta sessão conferida?'))return;
+     working=true;try{await api(route+'/sealed/consent',{method:'POST',data:{peer_id:choice.value}});await load();}catch(e){notice.textContent=e.message;}finally{working=false;}
+    });area.append(field('Destino',choice),activate);
+   }
+  }
+  async function displayIncoming(envelope){
+   if(!visible()||!peer||seen.has(envelope.id))return;
+   const plain=await openMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope});
+   if(typeof plain!=='string'||!plain.trim()||plain.length>2000)throw Error('Texto cifrado fora do limite.');
+   if(!visible())return;
+   seen.add(envelope.id);const row=el('div',undefined,'sealed-incoming');row.append(el('small','Contato · cifrada'),el('p',plain));feed.append(row);
+  }
+  async function poll(){
+   if(!visible()){clearInterval(timer);return;}if(working||document.hidden)return;working=true;
+   try{
+    const mode=await api(route+'/sealed');if(!visible())return;
+    if(!mode.ready||!peer||mode.peer_id!==peer.session_id){await load();return;}
+    const currentPin=await getPin(user,own.session_id,id,peer.session_id);
+    if(!currentPin||currentPin.fingerprint!==pin.fingerprint){composer.hidden=true;throw Error('Confirmação local ausente.');}
+    composer.hidden=false;
+    const result=await api(route+'/sealed/messages');if(!visible())return;
+    const ack=[];
+    for(const item of result.items){
+     if(!visible())return;
+     try{
+      const plain=await openMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,envelope:item.envelope});
+      if(!plain.trim()||plain.length>2000)throw Error('Texto fora do limite.');
+      if(!await saveEnvelope(user,own.session_id,item))throw Error('Mensagem repetida com conteúdo diferente.');
+      await displayIncoming(item.envelope);ack.push(item.envelope.id);
+     }catch(e){notice.textContent='Envelope não aceito: '+e.message;}
+    }
+    if(ack.length&&visible())await api(route+'/sealed/ack',{method:'POST',data:{ids:ack}});
+   }catch(e){composer.hidden=true;notice.textContent=e.message;}finally{working=false;}
+  }
+  composer.onsubmit=async event=>{
+   event.preventDefault();if(!visible()||working||!peer||composer.hidden)return;
+   const text=draft.value.trim();if(!text||text.length>2000)return;
+   if(pending&&pending.text!==text){notice.textContent='Reenvie o mesmo texto pendente ou feche o canal para descartá-lo.';return;}
+   working=true;sendButton.disabled=true;
+   try{
+    const mode=await api(route+'/sealed'),currentPin=await getPin(user,own.session_id,id,peer.session_id);
+    if(!mode.ready||mode.peer_id!==peer.session_id||currentPin?.fingerprint!==pin.fingerprint)throw Error('Par cifrado indisponível.');
+    if(!pending)pending={text,envelope:await sealMessage({identity,peer,expectedFingerprint:pin.fingerprint,conversation:id,id:crypto.randomUUID(),plaintext:text})};
+    if(!visible())return;
+    await api(route+'/sealed/messages',{method:'POST',data:pending.envelope});
+    if(!visible())return;
+    const row=el('div',undefined,'sealed-outgoing');row.append(el('small','Você · aceita pelo servidor'),el('p',text));feed.append(row);draft.value='';pending=null;notice.textContent='';
+   }catch(e){notice.textContent=e.message+' Nenhum envio em texto aberto será realizado.';}finally{working=false;sendButton.disabled=false;}
+  };
+  try{await load();if(visible())timer=setInterval(poll,3000);}
+  catch(e){if(visible())notice.textContent=e.message;}
+ }
+ options.append(button('Canal cifrado experimental',()=>{menu.open=false;showSealed();}),button('Códigos de segurança',()=>{menu.open=false;showSecurity();}),button('Atualizar mensagens',()=>{menu.open=false;refresh();}),button('Bloquear contato',async()=>{
   menu.open=false;if(!active()||busy||sending||clearing||!chat||!confirm('Bloquear este contato? As conversas entre vocês serão encerradas e novas mensagens não poderão ser enviadas.'))return;
   cancelVoice();clearing=true;syncControls();
   try{await api(route+'/block',{method:'POST'});if(active()){chat=null;location.hash='mensagens';pollInbox();}}

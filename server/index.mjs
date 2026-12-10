@@ -7,10 +7,11 @@ import {makeApi} from './api.mjs';
 import {sweepExpired} from './maintenance.mjs';
 import {createPresence} from './presence.mjs';
 import {createMessageQueue} from './messages.mjs';
-const assets = {'/':'index.html','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/device-keys.js':'device-keys.js','/key-protocol.js':'key-protocol.js','/message-crypto.js':'message-crypto.js','/peer-trust.js':'peer-trust.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css'};
-const types = {'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/device-keys.js':'text/javascript; charset=utf-8','/key-protocol.js':'text/javascript; charset=utf-8','/message-crypto.js':'text/javascript; charset=utf-8','/peer-trust.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
+import {createSealedTransport} from './sealed-transport.mjs';
+const assets = {'/':'index.html','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/device-keys.js':'device-keys.js','/key-protocol.js':'key-protocol.js','/message-crypto.js':'message-crypto.js','/peer-trust.js':'peer-trust.js','/sealed-storage.js':'sealed-storage.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css'};
+const types = {'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/device-keys.js':'text/javascript; charset=utf-8','/key-protocol.js':'text/javascript; charset=utf-8','/message-crypto.js':'text/javascript; charset=utf-8','/peer-trust.js':'text/javascript; charset=utf-8','/sealed-storage.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
 export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false}={}){
- const db=openStore(dbPath);sweepExpired(db,clock());const presence=createPresence({clock});const messageQueue=createMessageQueue(db,{clock});const api=makeApi(db,{clock,secureCookies,presence,messageQueue});
+ const db=openStore(dbPath);sweepExpired(db,clock());const presence=createPresence({clock});const messageQueue=createMessageQueue(db,{clock});const sealedQueue=createSealedTransport(db,{clock});const api=makeApi(db,{clock,secureCookies,presence,messageQueue,sealedQueue});
  const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -30,7 +31,7 @@ export function makeServer({dbPath=':memory:',clock=Date.now,secureCookies=false
   }catch{res.writeHead(500);res.end('Erro interno');}
  });
  server.requestTimeout=15000;
- const timer=setInterval(()=>{try{sweepExpired(db,clock());presence.sweep();messageQueue.sweep();}catch{console.error('Falha na manutenção do banco.');}},60000);
+ const timer=setInterval(()=>{try{sweepExpired(db,clock());presence.sweep();messageQueue.sweep();sealedQueue.sweep();}catch{console.error('Falha na manutenção do banco.');}},60000);
  timer.unref();server.once('close',()=>{clearInterval(timer);db.close();});
  return server;
 }

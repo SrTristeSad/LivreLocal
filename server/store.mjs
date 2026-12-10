@@ -92,6 +92,17 @@ export function openStore(path = ':memory:') {
       created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
       CHECK(sender_id<>recipient_id)
     );
+    CREATE TABLE IF NOT EXISTS sealed_consents (
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      session_id TEXT NOT NULL REFERENCES session_devices(id) ON DELETE CASCADE,
+      peer_id TEXT NOT NULL REFERENCES session_devices(id) ON DELETE CASCADE,
+      PRIMARY KEY(conversation_id,session_id)
+    );
+    CREATE TABLE IF NOT EXISTS sealed_message_ids (
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      sender_session TEXT NOT NULL, message_id TEXT NOT NULL,
+      PRIMARY KEY(conversation_id,sender_session,message_id)
+    );
     CREATE INDEX IF NOT EXISTS conversation_sender ON conversations(sender_id,created_at);
     CREATE INDEX IF NOT EXISTS conversation_recipient ON conversations(recipient_id,status,expires_at);
     CREATE INDEX IF NOT EXISTS conversation_expiry ON conversations(expires_at);

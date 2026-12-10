@@ -1,4 +1,4 @@
-// Experimental single-recipient envelope. Not integrated with message transport.
+// Experimental single-recipient envelope, used only by the separate test channel.
 import {identityFingerprint} from './device-keys.js';
 import {publicPart} from './key-protocol.js';
 export const ENVELOPE_VERSION='livrelocal-envelope-experimental-v1';
