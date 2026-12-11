@@ -1,3 +1,5 @@
+import {createAsyncDeviceRepository} from '../server/device-repository.mjs';
+import {exerciseDeviceRepository} from './device-repository-check.mjs';
 import {createAsyncConversationRepository} from '../server/conversation-repository.mjs';
 import {exerciseConversationRepository} from './conversation-repository-check.mjs';
 import {exerciseMessageRepository} from './message-repository-check.mjs';
@@ -64,6 +66,7 @@ try{
  await exerciseCommunityRepository(createAsyncCommunityRepository(adapter),adapter);
  await exerciseConversationRepository(createAsyncConversationRepository(adapter),adapter);
  await exerciseMessageRepository(createAsyncConversationRepository(adapter),adapter);
+ await exerciseDeviceRepository(createAsyncDeviceRepository(adapter),adapter);
  redis=await connectRedis(process.env.REDIS_URL);let time=now;
  const p=createRedisPresence(redis,{clock:()=>time,prefix:'ll-test:'+randomUUID()});
  assert.equal(await p.get(a),'offline');assert.equal(await p.update('s1',a,'available'),true);

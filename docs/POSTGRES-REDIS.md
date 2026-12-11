@@ -48,3 +48,7 @@ O repositório conversation-repository.mjs centraliza convites, participação, 
 ## Transporte comum de mensagens
 
 A fila comum utiliza as permissões do repositório de conversas, com um executor síncrono para o servidor atual e um executor assíncrono serializado para o futuro modo PostgreSQL. Verificação de conversas ativas em lotes reduz consultas durante a limpeza. Testes exercitam envio, fotos, áudio, figurinhas, confirmações, expiração e bloqueio nos dois bancos. O conteúdo continua temporário em memória (cifrado pelo servidor, não E2EE), não é persistido no PostgreSQL nem transferido ao Redis nesta etapa. A rota de foto de participante também foi corrigida. Ainda falta adaptar chaves, canal cifrado e denúncias privadas antes de ativar o banco PostgreSQL.
+
+## Chaves de dispositivos e consentimentos cifrados
+
+O registro de chaves públicas, consumo de desafios e diretório de chaves usam device-repository.mjs, compatível com os dois bancos. O registro verifica assinatura ECDSA antes de consumir o desafio em uma transação. As chaves privadas permanecem no cliente. O repositório também possui operações transacionais de consentimento mútuo, revogação, autorização e reserva de identificador de envelope; a fila cifrada antiga ainda precisa ser conectada a essas operações. O protocolo continua experimental e não auditado. Nenhuma troca de banco operacional foi realizada.
