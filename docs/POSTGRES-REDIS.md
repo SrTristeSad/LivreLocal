@@ -44,3 +44,7 @@ As rotas do mural agora usam community-repository.mjs, compartilhado com Postgre
 ## Conversas privadas (convites e permissões)
 
 O repositório conversation-repository.mjs centraliza convites, participação, aceitação, recusa, encerramento, nomes e fotos temporárias. As rotas existentes utilizam o repositório legado; o mesmo programa é exercitado com PostgreSQL. A criação concorrente de convite é serializada e revalida o anúncio e os bloqueios após consultar a presença Redis. O transporte de mensagens comum e cifrado e as denúncias privadas ainda precisam ser convertidos. Nenhuma troca de banco operacional foi realizada.
+
+## Transporte comum de mensagens
+
+A fila comum utiliza as permissões do repositório de conversas, com um executor síncrono para o servidor atual e um executor assíncrono serializado para o futuro modo PostgreSQL. Verificação de conversas ativas em lotes reduz consultas durante a limpeza. Testes exercitam envio, fotos, áudio, figurinhas, confirmações, expiração e bloqueio nos dois bancos. O conteúdo continua temporário em memória (cifrado pelo servidor, não E2EE), não é persistido no PostgreSQL nem transferido ao Redis nesta etapa. A rota de foto de participante também foi corrigida. Ainda falta adaptar chaves, canal cifrado e denúncias privadas antes de ativar o banco PostgreSQL.

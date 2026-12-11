@@ -19,7 +19,7 @@ export function makeConversations(db,{clock,presence,requireAccount,body,json,re
   }
   const avatar=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/avatar\/(peer|self)$/);
   if(avatar&&method==='GET'){
-   const photo=await repository.avatar(avatar[1],user,now);
+   const photo=await repository.avatar(avatar[1],user,avatar[2],now);
    res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':photo.length,'Cross-Origin-Resource-Policy':'same-origin'});
    return res.end(photo);
   }

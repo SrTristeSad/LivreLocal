@@ -1,5 +1,5 @@
 import {randomBytes,createCipheriv,createDecipheriv,createHash} from 'node:crypto';
-import {isBlocked} from './safety.mjs';
+import {createLegacyConversationRepository} from './conversation-repository.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {validateVoice} from './voice.mjs';
 import {stickers} from '../web/stickers.js';
@@ -10,25 +10,43 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const digest=text=>createHash('sha256').update(text).digest('hex');
 
 // Volatile queue. The server can decrypt it; this is NOT end-to-end encryption.
-export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=24*1024*1024}={}){
+export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=24*1024*1024,repository=createLegacyConversationRepository(db),asyncAccess=false}={}){
+ // Queue contents stay process-local. The async driver serializes state changes
+ // while permission queries run; it does not persist content in PostgreSQL.
+ let tail=Promise.resolve(),waiting=0;
+ function sync(program){
+  let step=program.next();
+  while(!step.done)step=program.next(step.value());
+  return step.value;
+ }
+ function execute(program){
+  if(!asyncAccess)return sync(program);
+  if(waiting>=256)return Promise.reject(fail(503,'Fila temporariamente indisponível.'));
+  waiting++;
+  const job=tail.then(async()=>{
+   let step=program.next();
+   while(!step.done)step=program.next(await step.value());
+   return step.value;
+  });
+  tail=job.catch(()=>{});
+  return job.finally(()=>{waiting--;});
+ }
  const key=randomBytes(32);
  const records=new Map();
  const activity=new Map();
- function eligible(conversation,user,now){
-  const row=db.prepare("SELECT * FROM conversations WHERE id=? AND status='accepted' AND expires_at>? AND (sender_id=? OR recipient_id=?)").get(conversation,now,user,user);
-  if(!row||isBlocked(db,row.sender_id,row.recipient_id))throw fail(404,'Conversa indisponível.');
-  return row;
+ function* eligible(conversation,user,now){
+  return yield ()=>repository.eligible(conversation,user,now);
  }
- function sweep(now=clock()){
+ function* sweep(now=clock()){
   for(const [id,a] of activity)if(a.until<=now)activity.delete(id);
-  const active=new Map();
+  const candidates=new Set();
   for(const [id,r] of records){
    if(r.expires_at<=now){records.delete(id);continue;}
-   if(!active.has(r.conversation)){
-    const row=db.prepare("SELECT sender_id,recipient_id FROM conversations WHERE id=? AND status='accepted' AND expires_at>?").get(r.conversation,now);
-    active.set(r.conversation,!!row&&!isBlocked(db,row.sender_id,row.recipient_id));
-   }
-   if(!active.get(r.conversation))records.delete(id);
+   candidates.add(r.conversation);
+  }
+  if(candidates.size){
+   const active=new Set(yield ()=>repository.activeMany([...candidates],now));
+   for(const [id,r] of records)if(!active.has(r.conversation))records.delete(id);
   }
  }
  function encrypt(text){
@@ -41,7 +59,7 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   decipher.setAuthTag(value.tag);
   return Buffer.concat([decipher.update(value.data),decipher.final()]).toString('utf8');
  }
- function send(conversation,user,input,preparedPhoto){
+ function* send(conversation,user,input,preparedPhoto){
   const kind=input.kind??'text';let content;
   if(kind==='text'){
    const text=typeof input.text==='string'?input.text.trim():'';
@@ -67,9 +85,10 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
    content.forwarded=true;
   }
   const encoded=JSON.stringify(content),hash=digest(encoded);
-  const now=clock(),row=eligible(conversation,user,now);
+  const now=clock();
+  yield* sweep(now);
+  const row=yield* eligible(conversation,user,now);
   if(typeof input.id!=='string'||!UUID.test(input.id))throw fail(400,'Mensagem inválida.');
-  sweep(now);
   const id=conversation+':'+user+':'+input.id;
   const existing=records.get(id);
   if(existing){
@@ -87,8 +106,8 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   records.set(id,r);
   return {id:r.message_id,created_at:r.created_at,expires_at:r.expires_at};
  }
- function receive(conversation,user){
-  const now=clock();eligible(conversation,user,now);sweep(now);
+ function* receive(conversation,user){
+  const now=clock();yield* sweep(now);yield* eligible(conversation,user,now);
   const result=[];let bytes=0;
   const pending=[...records.values()].filter(r=>r.conversation===conversation&&r.recipient===user&&r.payload).sort((a,b)=>a.created_at-b.created_at);
   for(const r of pending){
@@ -98,8 +117,8 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   }
   return result;
  }
- function ack(conversation,user,ids){
-  const now=clock();eligible(conversation,user,now);sweep(now);
+ function* ack(conversation,user,ids){
+  const now=clock();yield* sweep(now);yield* eligible(conversation,user,now);
   if(!Array.isArray(ids)||ids.length>50||ids.some(id=>typeof id!=='string'||!UUID.test(id)))throw fail(400,'Confirmação inválida.');
   const set=new Set(ids);let acknowledged=0;
   for(const r of records.values()){
@@ -107,17 +126,17 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   }
   return {acknowledged};
  }
- function receipts(conversation,user){
-  const now=clock();eligible(conversation,user,now);sweep(now);
+ function* receipts(conversation,user){
+  const now=clock();yield* sweep(now);yield* eligible(conversation,user,now);
   return [...records.values()].filter(r=>r.conversation===conversation&&r.sender===user&&r.delivered_at!==undefined).map(r=>({id:r.message_id,delivered_at:r.delivered_at}));
  }
- function inbox(user){
-  sweep(clock());const counts=new Map();
+ function* inbox(user){
+  yield* sweep(clock());const counts=new Map();
   for(const r of records.values())if(r.recipient===user&&r.payload)counts.set(r.conversation,(counts.get(r.conversation)||0)+1);
   return {total:[...counts.values()].reduce((a,b)=>a+b,0),items:[...counts].map(([id,pending])=>({id,pending}))};
  }
- function setActivity(conversation,user,state){
-  const now=clock();eligible(conversation,user,now);
+ function* setActivity(conversation,user,state){
+  const now=clock();yield* eligible(conversation,user,now);
   if(!['idle','typing','recording'].includes(state))throw fail(400,'Atividade inválida.');
   for(const [id,a] of activity)if(a.until<=now)activity.delete(id);
   const key=conversation+':'+user;
@@ -125,51 +144,56 @@ export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=2
   if(!activity.has(key)&&activity.size>=5000)throw fail(429,'Atividade temporariamente indisponível.');
   activity.set(key,{state,until:now+6000});
  }
- function peerActivity(conversation,user){
-  const now=clock(),row=eligible(conversation,user,now);
+ function* peerActivity(conversation,user){
+  const now=clock(),row=yield* eligible(conversation,user,now);
   const peer=row.sender_id===user?row.recipient_id:row.sender_id;
   const key=conversation+':'+peer,a=activity.get(key);
   if(!a||a.until<=now){activity.delete(key);return {state:'idle'};}
   return {state:a.state};
  }
- return {send,receive,ack,sweep,receipts,inbox,setActivity,peerActivity,authorize:(conversation,user)=>eligible(conversation,user,clock())};
+ return {
+  send:(...a)=>execute(send(...a)),receive:(...a)=>execute(receive(...a)),ack:(...a)=>execute(ack(...a)),
+  sweep:(...a)=>execute(sweep(...a)),receipts:(...a)=>execute(receipts(...a)),inbox:(...a)=>execute(inbox(...a)),
+  setActivity:(...a)=>execute(setActivity(...a)),peerActivity:(...a)=>execute(peerActivity(...a)),
+  authorize:(conversation,user)=>execute(eligible(conversation,user,clock()))
+ };
 }
 export function makeMessages(queue,{clock,requireAccount,body,json}){
  let activeUploads=0;
  return async function messages(req,res,path){
-  if(path==='/api/conversations/inbox'&&req.method==='GET')return json(res,200,queue.inbox(requireAccount(req,clock()).id));
+  if(path==='/api/conversations/inbox'&&req.method==='GET')return json(res,200,await queue.inbox((await requireAccount(req,clock())).id));
   const activityRoute=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/activity$/);
   if(activityRoute){
-   const user=requireAccount(req,clock()).id,id=activityRoute[1];
-   if(req.method==='GET')return json(res,200,queue.peerActivity(id,user));
+   const user=(await requireAccount(req,clock())).id,id=activityRoute[1];
+   if(req.method==='GET')return json(res,200,await queue.peerActivity(id,user));
    if(req.method==='POST'){
-    queue.authorize(id,user);const input=await body(req,1024);
-    if(requireAccount(req,clock()).id!==user)throw fail(401,'Sessão alterada.');
-    queue.setActivity(id,user,input.state);return json(res,200,{ok:true});
+    await queue.authorize(id,user);const input=await body(req,1024);
+    if((await requireAccount(req,clock())).id!==user)throw fail(401,'Sessão alterada.');
+    await queue.setActivity(id,user,input.state);return json(res,200,{ok:true});
    }
    throw fail(405,'Método não permitido.');
   }
   const match=path.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages(\/(?:ack|receipts))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');
-  const user=requireAccount(req,clock()).id,conversation=match[1];
-  if(req.method==='GET'&&match[2]==='/receipts')return json(res,200,{items:queue.receipts(conversation,user)});
-  if(req.method==='GET'&&!match[2])return json(res,200,{items:queue.receive(conversation,user)});
+  const user=(await requireAccount(req,clock())).id,conversation=match[1];
+  if(req.method==='GET'&&match[2]==='/receipts')return json(res,200,{items:await queue.receipts(conversation,user)});
+  if(req.method==='GET'&&!match[2])return json(res,200,{items:await queue.receive(conversation,user)});
   if(req.method==='POST'&&match[2]!=='/receipts'){
-   queue.authorize(conversation,user);
+   await queue.authorize(conversation,user);
    if(match[2]){
     const input=await body(req);
-    if(requireAccount(req,clock()).id!==user)throw fail(401,'Sessão alterada.');
-    return json(res,200,queue.ack(conversation,user,input.ids));
+    if((await requireAccount(req,clock())).id!==user)throw fail(401,'Sessão alterada.');
+    return json(res,200,await queue.ack(conversation,user,input.ids));
    }
    if(activeUploads>=4)throw fail(429,'Aguarde e tente novamente.');
    activeUploads++;
    try{
     const input=await body(req,3*1024*1024);
-    if(requireAccount(req,clock()).id!==user)throw fail(401,'Sessão alterada.');
-    queue.authorize(conversation,user);
+    if((await requireAccount(req,clock())).id!==user)throw fail(401,'Sessão alterada.');
+    await queue.authorize(conversation,user);
     const photo=input.kind==='photo'?await normalizePhoto(input.photo):undefined;
-    if(requireAccount(req,clock()).id!==user)throw fail(401,'Sessão alterada.');
-    const receipt=queue.send(conversation,user,input,photo);
+    if((await requireAccount(req,clock())).id!==user)throw fail(401,'Sessão alterada.');
+    const receipt=await queue.send(conversation,user,input,photo);
     return json(res,201,photo?{...receipt,photo:photo.toString('base64')}:receipt);
    }finally{activeUploads--;}
   }

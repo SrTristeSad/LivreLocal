@@ -97,6 +97,23 @@ function* active(id,now){
  const row=yield get(sql`SELECT sender_id,recipient_id FROM conversations WHERE id=${id} AND status='accepted' AND expires_at>${now}`);
  return !!row&&!(yield* blocked(row.sender_id,row.recipient_id));
 }
+function* activeMany(ids,now){
+ const result=[];
+ // Explicit dialect queries, same parameters; only requested conversation IDs
+ // are checked, with no dynamic interpolation of SQL identifiers.
+ for(let offset=0;offset<ids.length;offset+=1000){
+  const values=[JSON.stringify(ids.slice(offset,offset+1000)),now];
+  const common=" AND c.status='accepted' AND c.expires_at>";
+  const suffix=" AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner_id=c.sender_id AND b.target_id=c.recipient_id) OR (b.owner_id=c.recipient_id AND b.target_id=c.sender_id))";
+  const rows=yield all({
+   sqlite:"SELECT c.id FROM conversations c WHERE c.id IN (SELECT value FROM json_each(?))"+common+"?"+suffix,
+   postgres:"SELECT c.id FROM conversations c WHERE c.id IN (SELECT jsonb_array_elements_text($1::jsonb))"+common+"$2"+suffix,
+   values
+  });
+  for(const row of rows)result.push(row.id);
+ }
+ return result;
+}
 function repository(execute){return {
  list:(...a)=>execute(list(...a),true),
  detail:(...a)=>execute(detail(...a),true),
@@ -106,7 +123,8 @@ function repository(execute){return {
  avatar:(...a)=>execute(avatar(...a),true),
  participant:(...a)=>execute(participant(...a)),
  eligible:(...a)=>execute(eligible(...a),true),
- active:(...a)=>execute(active(...a),true)
+ active:(...a)=>execute(active(...a),true),
+ activeMany:(...a)=>execute(activeMany(...a))
 };}
 export function createLegacyConversationRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncConversationRepository(db){return repository(asyncExecutor(db));}
