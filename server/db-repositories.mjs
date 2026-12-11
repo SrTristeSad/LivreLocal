@@ -1,4 +1,5 @@
 import {sql} from './db-adapter.mjs';
+import {normalizeDisplayName} from './chat-identity.mjs';
 export const expiryQueries=now=>[
  ['challenges',sql`DELETE FROM session_key_challenges WHERE expires_at<=${now}`],
  ['sessions',sql`DELETE FROM sessions WHERE expires_at<=${now}`],
@@ -12,7 +13,7 @@ export async function sweepExpiredAsync(adapter,now=Date.now()){
   const counts={};
   for(const [name,q] of expiryQueries(now)){const r=await tx.run(q);if(name!=='challenges')counts[name]=r.changes;}
   return counts;
- });
+ },{authLock:true});
 }
 export async function findAccountByEmail(adapter,email){
  return adapter.get(sql`SELECT id,email,password_hash,created_at FROM accounts WHERE email=${email}`);
@@ -31,10 +32,11 @@ export async function createInitialModerator(adapter,{id,email,passwordHash,name
  return adapter.transaction(async tx=>{
   // Claim the singleton first. Existing databases must never be claimed.
   if(!(await readInstallation(tx)).required)throw Object.assign(Error('Instalação já concluída.'),{status:409});
-  await tx.run(sql`INSERT INTO installation(id,completed_at) VALUES (1,${now})`);
+  const claim=await tx.run(sql`INSERT INTO installation(id,completed_at) VALUES (1,${now}) ON CONFLICT(id) DO NOTHING`);
+  if(!claim.changes)throw Object.assign(Error('Instalação já concluída.'),{status:409});
   await tx.run(sql`INSERT INTO accounts(id,email,password_hash,created_at) VALUES (${id},${email},${passwordHash},${now})`);
-  await tx.run(sql`INSERT INTO account_names(account_id,display_name) VALUES (${id},${name})`);
+  await tx.run(sql`INSERT INTO account_names(account_id,display_name) VALUES (${id},${normalizeDisplayName(name)})`);
   await tx.run(sql`INSERT INTO moderators(account_id) VALUES (${id})`);
   return {id};
- });
+ },{authLock:true});
 }

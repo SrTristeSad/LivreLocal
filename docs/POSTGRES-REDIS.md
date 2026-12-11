@@ -1,3 +1,34 @@
+# PostgreSQL + Redis — instalação nativa (sem Docker)
+
+O servidor possui um modo PostgreSQL explícito. A aplicação mantém a opção SQLite para testes locais e instalações antigas. Antes de ativar PostgreSQL em uma instalação existente, pare o serviço, faça backup e importe os dados; nunca use dois bancos simultaneamente.
+
+## Configuração no aaPanel
+
+Instale Node.js 22.13+, PostgreSQL e Redis pelo aaPanel ou pelo sistema, com serviços restritos à interface local. Crie um usuário e um banco PostgreSQL exclusivos do LivreLocal. O usuário precisa poder criar o esquema livrelocal e operar suas tabelas. Configure uma instância Redis dedicada e autenticada. A presença é temporária; desative a persistência Redis nessa instância se a política exigir que não seja gravada em disco.
+
+Prepare o projeto com `bash instalar.sh --prepare-only`, usando um usuário sem privilégios. No ambiente privado do projeto e no terminal de administração, configure:
+
+```sh
+LL_DATABASE=postgres
+DATABASE_URL=postgresql://USUARIO:SENHA@127.0.0.1:5432/livrelocal
+REDIS_URL=redis://:SENHA@127.0.0.1:6379/0
+LL_REDIS_PREFIX=livrelocal:presence:v1
+```
+
+São exemplos, não credenciais reais. Codifique caracteres especiais das senhas nas URLs. Não publique as credenciais, não coloque em arquivos servidos pelo Nginx. Use o mesmo ambiente nas operações do terminal (por exemplo, exporte as variáveis por um arquivo privado do usuário, fora da raiz pública). `npm run services:check` verifica as conexões.
+
+Se há dados SQLite, com o servidor parado, execute `npm run postgres:import -- data/livrelocal.sqlite` usando um destino vazio. O comando copia os dados em transação, sem alterar o arquivo fonte. O servidor não importa dados automaticamente. Não apague o SQLite antes de validar a migração. Sem dados anteriores, o esquema é criado ao iniciar o servidor.
+
+No aaPanel inicie com `npm run start:server`, porta 3080, usuário sem privilégios. O modo PostgreSQL exige Redis; se a conexão falhar, não existe fallback automático para SQLite. Para a primeira instalação, execute `bash gerenciar.sh chave` no mesmo ambiente privado e abra `/install` através do túnel SSH conforme [o guia nativo](INSTALACAO.md). O assistente verifica o banco selecionado e cria o primeiro moderador. As credenciais dos serviços são definidas no ambiente do servidor, e não em formulário web. Após o primeiro cadastro administrativo, o instalador fica bloqueado. A chave PostgreSQL pendente fica em data/postgres.install-key (ou LL_INSTALL_KEY_PATH), fora da área pública. A API não devolve essa chave.
+
+`bash gerenciar.sh moderador grant UUID_DA_CONTA` e revoke operam no banco selecionado. `bash gerenciar.sh status` verifica o processo. Use um único processo Node.js: o transporte temporário comum e cifrado permanece em RAM, não compartilhado entre instâncias. Redis é usado para presença online; não armazena histórico de conversas. O canal cifrado continua experimental, não auditado e sem sigilo futuro. Evidências de denúncias submetidas voluntariamente permanecem no banco e precisam de política de retenção. Não exponha o alfa publicamente.
+
+## Verificação
+
+A integração anterior dos repositórios foi testada individualmente com PostgreSQL; esta etapa acrescenta teste do servidor completo. Confira o resultado do CI antes de usar a versão. Não houve instalação na VPS do usuário.
+
+## Histórico técnico da migração
+
 # PostgreSQL + Redis — migração em andamento, sem Docker no servidor
 
 Instale PostgreSQL e Redis pelo aaPanel ou pelo sistema. Restrinja ambos à interface local, configure credenciais próprias e banco dedicado. Para Redis, use instância dedicada a dados temporários, sem persistência RDB/AOF se a política de retenção exigir que presença não seja gravada em disco. Não use FLUSHALL em instâncias compartilhadas.

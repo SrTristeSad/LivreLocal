@@ -26,7 +26,7 @@ async function schema(client){
 }
 export async function preparePostgres(client){await transaction(client,()=>schema(client));}
 // Offline migration only. Source stays read-only, target must be empty.
-// Runtime still uses SQLite until every query and transaction is ported.
+// Select the imported database explicitly only after backup and verification.
 export async function importSQLite(client,path){
  const source=new DatabaseSync(path,{readOnly:true});
  try{

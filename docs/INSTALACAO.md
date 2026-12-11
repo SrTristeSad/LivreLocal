@@ -1,6 +1,6 @@
 # Instalação nativa — Ubuntu / aaPanel (sem Docker)
 
-O LivreLocal usa Node.js e SQLite diretamente no servidor. Não precisa de Docker, PHP, MySQL ou Redis. Este ambiente alfa é destinado a testes privados; não habilite proxy público ou portas externas.
+O LivreLocal usa Node.js diretamente no servidor, sem Docker, PHP ou MySQL. Este guia descreve o modo SQLite de testes. Para a instalação PostgreSQL + Redis, siga também [o guia de serviços](POSTGRES-REDIS.md). Este ambiente alfa é destinado a testes privados; não habilite proxy público ou portas externas.
 
 ## 1. Preparar o projeto
 

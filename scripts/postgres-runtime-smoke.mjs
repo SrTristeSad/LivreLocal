@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import {randomUUID,webcrypto} from 'node:crypto';
+import {mkdtempSync,readFileSync,existsSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {makePostgresServer} from '../server/index.mjs';
+import {createPostgresAdapter,sql} from '../server/db-adapter.mjs';
+import {generateIdentity,signEnrollment,identityFingerprint} from '../web/device-keys.js';
+import {sealMessage,openMessage} from '../web/message-crypto.js';
+if(process.env.LL_TEST_DISPOSABLE_POSTGRES!=='1'||new URL(process.env.DATABASE_URL).pathname!=='/livrelocal_runtime_test')throw Error('Use apenas banco dedicado de teste descartável.');
+const dir=mkdtempSync(join(tmpdir(),'ll-pg-runtime-')),installKeyFile=join(dir,'pg.install-key'),options={databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,redisPrefix:'ll-runtime:'+randomUUID(),installKeyFile};
+const db=createPostgresAdapter(options.databaseURL);
+let server,base;
+async function start(){server=await makePostgresServer(options);await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;}
+async function stop(){if(server){const s=server;server=null;await new Promise(r=>s.close(r));}}
+async function call(path,method='GET',data,cookie,status=200){
+ const r=await fetch(base+path,{method,headers:{origin:base,...(data!==undefined?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})});
+ const result=await r.json();assert.equal(r.status,status,method+' '+path+' '+JSON.stringify(result));
+ return {...result,cookie:r.headers.get('set-cookie')?.split(';')[0]};
+}
+const password='runtime-test-password';
+async function register(email){return call('/api/auth/register','POST',{email,password},null,201);}
+async function login(email){return call('/api/auth/login','POST',{email,password});}
+async function enroll(account){
+ const cookie=account.cookie;
+ const challenge=await call('/api/me/keys/challenge','POST',undefined,cookie,201);
+ const identity={...await generateIdentity(webcrypto.subtle),session:challenge.session_id,expires_at:Date.now()+3600000};
+ const input={session_id:identity.session,nonce:challenge.nonce,signing:identity.signing,agreement:identity.agreement,signature:await signEnrollment(identity,identity.session,challenge.nonce,webcrypto.subtle)};
+ const result=await call('/api/me/keys','POST',input,cookie,201);
+ const fingerprint=await identityFingerprint(identity,webcrypto.subtle);assert.equal(result.key.fingerprint,fingerprint);
+ return {identity,peer:{session_id:identity.session,signing:identity.signing,agreement:identity.agreement,fingerprint}};
+}
+try{
+ await start();
+ assert.equal((await call('/api/health')).database,'postgres');
+ assert.equal((await call('/api/install')).required,true);
+ assert.equal((await call('/api/install')).redis,true);
+ assert.equal((await fetch(base+'/',{redirect:'manual'})).status,302);
+ await call('/api/auth/register','POST',{email:'early@example.test',password},null,503);
+ const key=readFileSync(installKeyFile,'utf8').trim(),adminData={key,name:'Admin Teste',email:'runtime-admin@example.test',password};
+ await call('/api/install','POST',{...adminData,key:'0'.repeat(64)},null,403);
+ await call('/api/install','POST',adminData,null,201);
+ assert.equal(existsSync(installKeyFile),false);
+ await call('/api/install','POST',adminData,null,409);
+ const m=await login(adminData.email),a=await register('runtime-a@example.test'),b=await register('runtime-b@example.test');
+ assert.equal(m.moderator,true);
+ await call('/api/me/name','POST',{display_name:'Pessoa B'},b.cookie);
+ assert.equal((await call('/api/me','GET',undefined,b.cookie)).account.display_name,'Pessoa B');
+ assert.equal((await call('/api/me/sessions','GET',undefined,a.cookie)).items.length,1);
+ const ad=await call('/api/listings','POST',{category:'amizades',title:'Runtime',description:'Teste',state:'BA',city:'Salvador',hours:24},b.cookie,201);
+ await call('/api/admin/listings/'+ad.id,'POST',{decision:'approved'},m.cookie);
+ await call('/api/me/presence','POST',{state:'busy'},b.cookie);
+ assert.equal((await call('/api/listings?category=amizades','GET',undefined,a.cookie)).items.find(x=>x.id===ad.id).presence,'busy');
+ await call('/api/conversations','POST',{listing_id:ad.id},a.cookie,409);
+ await call('/api/me/presence','POST',{state:'available'},b.cookie);
+ const chat=await call('/api/conversations','POST',{listing_id:ad.id},a.cookie,201),route='/api/conversations/'+chat.id;
+ await call(route,'POST',{action:'accept'},b.cookie);
+ const msg={id:randomUUID(),text:'Texto temporário'};
+ await call(route+'/messages','POST',msg,a.cookie,201);
+ assert.equal((await call(route+'/messages','GET',undefined,b.cookie)).items[0].text,msg.text);
+ await call(route+'/messages/ack','POST',{ids:[msg.id]},b.cookie);
+ assert.equal((await call(route+'/messages/receipts','GET',undefined,a.cookie)).items[0].id,msg.id);
+ const ka=await enroll(a),kb=await enroll(b);
+ await call(route+'/sealed/consent','POST',{peer_id:kb.identity.session},a.cookie);
+ await call(route+'/sealed/consent','POST',{peer_id:ka.identity.session},b.cookie);
+ const envelope=await sealMessage({identity:ka.identity,peer:kb.peer,expectedFingerprint:kb.peer.fingerprint,conversation:chat.id,id:randomUUID(),plaintext:'Cifrada'},webcrypto);
+ await call(route+'/sealed/messages','POST',envelope,a.cookie,201);
+ const received=(await call(route+'/sealed/messages','GET',undefined,b.cookie)).items[0].envelope;
+ assert.equal(await openMessage({identity:kb.identity,peer:ka.peer,expectedFingerprint:ka.peer.fingerprint,conversation:chat.id,envelope:received},webcrypto),'Cifrada');
+ await call(route+'/sealed/ack','POST',{ids:[envelope.id]},b.cookie);
+ const report={message_id:msg.id,kind:'text',reason:'harassment',detail:'Teste',evidence:{text:msg.text}};
+ await call(route+'/report','POST',report,b.cookie,400);
+ const r=await call(route+'/report','POST',{...report,share_evidence:true},b.cookie,201);
+ assert.equal((await call(route+'/report','POST',{...report,share_evidence:true},b.cookie)).id,r.id);
+ await call('/api/admin/private-reports','GET',undefined,b.cookie,403);
+ const queue=await call('/api/admin/private-reports','GET',undefined,m.cookie);
+ assert.ok(queue.items.some(x=>x.id===r.id&&!Object.hasOwn(x,'evidence')));
+ const evidence=await call('/api/admin/private-reports/'+r.id+'/evidence','GET',undefined,m.cookie);
+ assert.equal(evidence.source,'user_submitted_unverified');assert.equal(evidence.evidence.text,msg.text);
+ await call('/api/admin/private-reports/'+r.id,'POST',{decision:'reviewed'},m.cookie);
+ await call('/api/admin/private-reports/'+r.id+'/evidence','GET',undefined,m.cookie,404);
+ const post=await call('/api/community/posts','POST',{nickname:'A',content:'Teste'},a.cookie,201);
+ await call('/api/community/admin/queue/'+post.id,'POST',{decision:'approved'},m.cookie);
+ await call('/api/community/entries/'+post.id+'/like','POST',undefined,b.cookie);
+ assert.equal((await call('/api/community/posts','GET',undefined,b.cookie)).items.find(x=>x.id===post.id).likes,1);
+ await call('/api/community/entries/'+post.id,'DELETE',undefined,a.cookie);
+ await call(route+'/block','POST',undefined,b.cookie);
+ await call(route+'/messages','GET',undefined,a.cookie,404);
+ await call(route+'/sealed/messages','GET',undefined,a.cookie,404);
+ await call('/api/listings/'+ad.id,'DELETE',undefined,b.cookie);
+ assert.equal((await db.get(sql`SELECT count(*) AS n FROM private_reports WHERE id=${r.id}`)).n,1);
+ assert.equal((await db.get(sql`SELECT count(*) AS n FROM accounts WHERE id=${a.id}`)).n,1);
+ await stop();await start();
+ assert.equal((await call('/api/install')).required,false);
+ assert.equal((await login(adminData.email)).moderator,true);
+ assert.equal((await call('/api/me','GET',undefined,a.cookie)).account.id,a.id);
+ console.log('PostgreSQL + Redis runtime: instalação, persistência, contas, mural, classificados, chat comum e cifrado, denúncias e bloqueios aprovados.');
+}finally{await stop();await db.close();rmSync(dir,{recursive:true,force:true});}

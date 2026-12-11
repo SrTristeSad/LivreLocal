@@ -13,6 +13,8 @@ try{
  if(!result.required)finished('Instalação já concluída. Não é possível reinstalar por esta página.');
  else{
   state.textContent='Requisitos disponíveis. Configure a primeira conta.';
+  document.querySelector('#install-database').textContent=result.database+' • conexão disponível';
+  document.querySelector('#install-redis').textContent=result.redis?'Redis • configurado':'Memória local • modo de testes';
   document.querySelector('#install-address').textContent=location.origin;
   checks.hidden=false;form.hidden=false;
  }

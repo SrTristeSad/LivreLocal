@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {sql} from './db-adapter.mjs';
 import {deviceLabel} from './session-devices.mjs';
+import {normalizeDisplayName} from './chat-identity.mjs';
 const DAY=86400000,FIVE_MINUTES=300000;
 const fail=(status,message)=>Object.assign(Error(message),{status});
 import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
@@ -64,8 +65,15 @@ function* revokeOthers(account,hash){
 function* liveSession(hash,now){
  return yield get(sql`SELECT account_id,expires_at FROM sessions WHERE token_hash=${hash} AND expires_at>${now}`);
 }
+function* name(id,value){
+ const normalized=normalizeDisplayName(value);
+ if(normalized===null)yield run(sql`DELETE FROM account_names WHERE account_id=${id}`);
+ else yield run(sql`INSERT INTO account_names(account_id,display_name) VALUES (${id},${normalized}) ON CONFLICT(account_id) DO UPDATE SET display_name=excluded.display_name`);
+ return normalized;
+}
 function repository(execute){
  return {
+  name:(id,value)=>execute(name(id,value),true),
   lookup:email=>execute(lookup(email),false),
   identity:id=>execute(identity(id),false),
   current:(hash,agent,now)=>execute(current(hash,agent,now),true),

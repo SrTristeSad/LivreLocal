@@ -128,3 +128,40 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run services:check
       - run: node scripts/services-smoke.mjs
+  postgres-runtime:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: livrelocal
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: livrelocal_runtime_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U livrelocal -d livrelocal_runtime_test" --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      LL_TEST_DISPOSABLE_POSTGRES: '1'
+      LL_TEST_POSTGRES_RUNTIME: '1'
+      DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_runtime_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/postgres-runtime-smoke.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/browser-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: postgres-browser-diagnostics
+          path: browser-artifacts/
+          if-no-files-found: ignore

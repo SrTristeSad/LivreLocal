@@ -3,12 +3,16 @@ import {mkdtempSync,rmSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
-import {makeServer} from '../server/index.mjs';
+import {makeServer,makePostgresServer} from '../server/index.mjs';
+import {createPostgresAdapter,sql} from '../server/db-adapter.mjs';
 import {openStore} from '../server/store.mjs';
 
 const dir=mkdtempSync(join(tmpdir(),'ll-browser-')),dbPath=join(dir,'smoke.sqlite');
-const server=makeServer({dbPath});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const db=openStore(dbPath),base='http://127.0.0.1:'+server.address().port;
+const pgMode=process.env.LL_TEST_POSTGRES_RUNTIME==='1';
+if(pgMode&&(process.env.LL_TEST_DISPOSABLE_POSTGRES!=='1'||new URL(process.env.DATABASE_URL).pathname!=='/livrelocal_runtime_test'))throw Error('Use apenas PostgreSQL de teste descartável.');
+const server=pgMode?await makePostgresServer({databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,webSetup:true}):makeServer({dbPath});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const db=pgMode?createPostgresAdapter(process.env.DATABASE_URL):openStore(dbPath),base='http://127.0.0.1:'+server.address().port;
 let browser;
 const pages=[],errors=[];
 async function waitText(page,text){await page.getByText(text,{exact:true}).first().waitFor({timeout:20000});}
@@ -57,7 +61,7 @@ try{
  const b=await account('beto@example.test','Beto Teste');
  const m=await account('mod@example.test','Moderador Teste');
  const mod=(await call(m,'/me')).account.id;
- db.prepare('INSERT INTO moderators VALUES (?)').run(mod);
+ if(pgMode)await db.run(sql`INSERT INTO moderators(account_id) VALUES (${mod})`);else db.prepare('INSERT INTO moderators VALUES (?)').run(mod);
  await open(b,'novo/amizades');
  await b.getByLabel('Título',{exact:true}).fill('Amizade de teste');
  await b.getByLabel('Estado',{exact:true}).selectOption('BA');
@@ -111,5 +115,5 @@ try{
  console.error('Erros do navegador:',errors);
  throw error;
 }finally{
- await browser?.close();await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true});
+ await browser?.close();await new Promise(resolve=>server.close(resolve));await db.close();rmSync(dir,{recursive:true,force:true});
 }
