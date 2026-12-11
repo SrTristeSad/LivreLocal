@@ -20,16 +20,16 @@ export function listSessions(db,account,hash,now){
  for(const row of missing)db.prepare("INSERT OR IGNORE INTO session_devices(token_hash,id,label,created_at,last_seen) VALUES (?,?,'Sessão anterior',NULL,NULL)").run(row.token_hash,randomUUID());
  return db.prepare('SELECT d.id,d.label,d.created_at,d.last_seen,s.expires_at,EXISTS(SELECT 1 FROM session_keys k WHERE k.session_id=d.id) AS key_registered,s.token_hash=? AS current FROM sessions s JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=? AND s.expires_at>? ORDER BY current DESC,coalesce(d.last_seen,0) DESC,d.id').all(hash,account,now).map(row=>({...row,current:!!row.current,key_registered:!!row.key_registered}));
 }
-export function revokeSession(db,account,hash,id,now,presence){
+export async function revokeSession(db,account,hash,id,now,presence){
  const row=db.prepare('SELECT s.token_hash FROM sessions s JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=? AND d.id=? AND s.expires_at>?').get(account,id,now);
  if(!row)throw fail(404,'Sessão não encontrada.');
  if(row.token_hash===hash)throw fail(409,'Use Sair para encerrar a sessão atual.');
  db.prepare('DELETE FROM sessions WHERE token_hash=? AND account_id=?').run(row.token_hash,account);
- presence.remove(row.token_hash);return {ok:true};
+ try{await presence.remove(row.token_hash,account);}catch{}return {ok:true};
 }
-export function revokeOthers(db,account,hash,presence){
+export async function revokeOthers(db,account,hash,presence){
  const rows=db.prepare('SELECT token_hash FROM sessions WHERE account_id=? AND token_hash<>?').all(account,hash);
  db.prepare('DELETE FROM sessions WHERE account_id=? AND token_hash<>?').run(account,hash);
- for(const row of rows)presence.remove(row.token_hash);
+ await Promise.allSettled(rows.map(row=>Promise.resolve().then(()=>presence.remove(row.token_hash,account))));
  return {revoked:rows.length};
 }

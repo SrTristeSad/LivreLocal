@@ -195,3 +195,7 @@ npm run test:browser
 ```
 
 Em Linux pode ser necessário instalar dependências de sistema do Chromium com `npx playwright install --with-deps chromium`. Os testes não substituem auditoria ou validação física de microfone/câmera. Para experimentar o site, use duas janelas com perfis independentes e uma conta moderadora separada; crie um anúncio de amizade, aprove-o conforme a seção Moderação local e aceite a solicitação. O navegador deve usar localhost para as APIs criptográficas e de microfone. Não use dados reais. A base é um protótipo de teste local: as categorias adultas continuam desativadas e a implantação pública não está autorizada por este roteiro.
+
+## PostgreSQL + Redis (transição)
+
+O Redis pode ser ativado em REDIS_URL para a presença real. PostgreSQL possui esquema e ferramenta de cópia transacional, mas ainda não substitui SQLite no servidor. Consulte [o guia de integração](docs/POSTGRES-REDIS.md). Instalação no aaPanel permanece nativa, sem Docker.

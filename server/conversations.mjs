@@ -39,7 +39,7 @@ export function makeConversations(db,{clock,presence,requireAccount,body,json}){
     if(['pending','accepted'].includes(previous.status))return json(res,200,dto(db,previous,user,stamp));
     throw fail(409,'Não é possível solicitar outra conversa neste momento.');
    }
-   if(presence.get(target)==='busy')throw fail(409,'Esta pessoa não deseja receber novas conversas.');
+   if(await presence.get(target)==='busy')throw fail(409,'Esta pessoa não deseja receber novas conversas.');
    if(db.prepare('SELECT count(*) AS n FROM conversations WHERE sender_id=? AND created_at>?').get(user,stamp-DAY).n>=10)throw fail(429,'Limite diário de solicitações atingido.');
    if(db.prepare("SELECT count(*) AS n FROM conversations WHERE recipient_id=? AND status='pending' AND expires_at>?").get(target,stamp).n>=30)throw fail(429,'Destinatário temporariamente indisponível.');
    const own=db.prepare("SELECT title FROM listings WHERE account_id=? AND moderation='approved' AND expires_at>? AND category IN ('amizades','companhia','hobbies') ORDER BY created_at DESC LIMIT 1").get(user,stamp);

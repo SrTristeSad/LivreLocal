@@ -81,9 +81,10 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   function setCookie(res, token, age) {
     res.setHeader('Set-Cookie','ll_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(secureCookies?'; Secure':''));
   }
-  function session(req,res,id,now) {
+  async function session(req,res,id,now) {
     const token=randomBytes(32).toString('hex'),hash=sha(token);
     const previous=cookieToken(req),old=previous?sha(previous):null;
+    const oldAccount=old?db.prepare('SELECT account_id FROM sessions WHERE token_hash=?').get(old)?.account_id:null;
     db.exec('BEGIN IMMEDIATE');
     try{
       if(old)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(old);
@@ -93,7 +94,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
       recordSession(db,hash,req.headers['user-agent'],now);
       db.exec('COMMIT');
     }catch(error){db.exec('ROLLBACK');throw error;}
-    if(old)presence.remove(old);
+    if(old)try{await presence.remove(old,oldAccount);}catch{/* Expiry bounds stale presence; authentication is already committed. */}
     setCookie(res,token,7*86400);
   }
   const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json});
@@ -129,16 +130,16 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
             const id=randomUUID();
             try {db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,email,hash,now);}
             catch (error) {if(String(error.code).startsWith('ERR_SQLITE') && String(error.message).includes('UNIQUE')) throw fail(409,'Não foi possível cadastrar esta conta.');throw error;}
-            session(req,res,id,clock());return json(res,201,{id,email,moderator:false,display_name:null});
+            await session(req,res,id,clock());return json(res,201,{id,email,moderator:false,display_name:null});
           }
           const user=db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
           const ok=await checkPassword(input.password,user?.password_hash || ('0'.repeat(32)+':'+ '0'.repeat(128)));
           if(!user || !ok) throw fail(401,'Credenciais inválidas.');
-          session(req,res,user.id,clock());return json(res,200,{id:user.id,email:user.email,display_name:displayName(db,user.id),moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
+          await session(req,res,user.id,clock());return json(res,200,{id:user.id,email:user.email,display_name:displayName(db,user.id),moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
         } finally {activeAuth--;}
       }
       if(path==='/api/auth/logout' && method==='POST'){
-        const token=cookieToken(req);if(token){const key=sha(token);db.prepare('DELETE FROM sessions WHERE token_hash=?').run(key);presence.remove(key);}
+        const token=cookieToken(req);if(token){const key=sha(token),owner=db.prepare('SELECT account_id FROM sessions WHERE token_hash=?').get(key)?.account_id;db.prepare('DELETE FROM sessions WHERE token_hash=?').run(key);try{await presence.remove(key,owner);}catch{/* TTL expires stale presence. */}}
         setCookie(res,'',0);return json(res,200,{ok:true});
       }
       if(path==='/api/me/sessions'&&method==='GET'){
@@ -147,12 +148,12 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
       }
       if(path==='/api/me/sessions/others'&&method==='DELETE'){
         const user=requireAccount(req,now);
-        return json(res,200,revokeOthers(db,user.id,sha(cookieToken(req)),presence));
+        return json(res,200,await revokeOthers(db,user.id,sha(cookieToken(req)),presence));
       }
       const deviceRoute=path.match(/^\/api\/me\/sessions\/([a-f0-9-]{36})$/);
       if(deviceRoute&&method==='DELETE'){
         const user=requireAccount(req,now);
-        return json(res,200,revokeSession(db,user.id,sha(cookieToken(req)),deviceRoute[1],now,presence));
+        return json(res,200,await revokeSession(db,user.id,sha(cookieToken(req)),deviceRoute[1],now,presence));
       }
       if(path==='/api/me/presence' && method==='POST'){
         requireAccount(req,now);
@@ -161,8 +162,9 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         const key=sha(cookieToken(req));
         const session=db.prepare('SELECT account_id,expires_at FROM sessions WHERE token_hash=? AND expires_at>?').get(key,clock());
         if(!session)throw fail(401,'Sessão expirada.');
-        if(!presence.update(key,session.account_id,input.state,session.expires_at))throw fail(503,'Presença temporariamente indisponível.');
-        return json(res,200,{state:presence.get(session.account_id)});
+        if(!await presence.update(key,session.account_id,input.state,session.expires_at))throw fail(503,'Presença temporariamente indisponível.');
+        if(!db.prepare('SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?').get(key,clock())){try{await presence.remove(key,session.account_id);}catch{}throw fail(401,'Sessão expirada.');}
+        return json(res,200,{state:await presence.get(session.account_id)});
       }
       if(path==='/api/me' && method==='GET'){
         const user=requireAccount(req,now);
@@ -245,7 +247,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
         if(category){filters.push('category=?');args.push(category);}
         if(user){filters.push('NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner_id=? AND b.target_id=listings.account_id) OR (b.target_id=? AND b.owner_id=listings.account_id))');args.push(user.id,user.id);}
         const items=db.prepare(sql+(filters.length?' AND '+filters.join(' AND '):'')+" ORDER BY created_at DESC LIMIT 100").all(...args);
-        return json(res,200,{items:items.map(({account_id,...item})=>({...item,presence:presence.get(account_id),own:account_id===user?.id}))});
+        return json(res,200,{items:await Promise.all(items.map(async({account_id,...item})=>({...item,presence:await presence.get(account_id),own:account_id===user?.id})))});
       }
       if(path==='/api/me/listings' && method==='GET'){
         const user=requireAccount(req,now);
