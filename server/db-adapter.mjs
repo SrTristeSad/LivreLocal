@@ -41,9 +41,9 @@ export function createPostgresAdapter(url,{max=5}={}){
   all:q=>checkout(c=>postgresScope(c).all(q)),
   get:q=>checkout(c=>postgresScope(c).get(q)),
   run:q=>checkout(c=>postgresScope(c).run(q)),
-  transaction:action=>checkout(async c=>{
+  transaction:(action,{authLock=false}={})=>checkout(async c=>{
    await c.query('BEGIN');
-   try{const result=await action(postgresScope(c));await c.query('COMMIT');return result;}
+   try{if(authLock)await c.query('SELECT pg_advisory_xact_lock(17381923)');const result=await action(postgresScope(c));await c.query('COMMIT');return result;}
    catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}
   }),
   close:()=>pool.end()

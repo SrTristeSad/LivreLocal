@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import {createPresence} from './presence.mjs';
 import {makeDeviceKeys} from './device-keys.mjs';
 import {createSealedTransport,makeSealedApi} from './sealed-transport.mjs';
-import {recordSession,touchSession,listSessions,revokeSession,revokeOthers} from './session-devices.mjs';
+import {createLegacyAuthRepository} from './auth-repository.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {makeCommunity} from './community.mjs';
 import {makeConversations} from './conversations.mjs';
@@ -12,7 +12,6 @@ import {displayName,setDisplayName} from './chat-identity.mjs';
 import {createMessageQueue,makeMessages} from './messages.mjs';
 import {isBlocked,blockListing,reportListing,reviewReport} from './safety.mjs';
 const derive = promisify(scrypt);
-const DAY = 86400000;
 const categories = new Set(['amizades', 'companhia', 'hobbies']);
 const sha = value => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim() : '';
@@ -50,6 +49,7 @@ function cookieToken(req) {
   return (req.headers.cookie || '').match(/(?:^|;\s*)ll_session=([a-f0-9]{64})(?:;|$)/)?.[1];
 }
 export function makeApi(db, {clock=Date.now, secureCookies=false,presence=createPresence({clock}),messageQueue=createMessageQueue(db,{clock}),sealedQueue=createSealedTransport(db,{clock})}={}) {
+  const authRepository=createLegacyAuthRepository(db);
   const buckets = new Map();
   let activeAuth = 0;
   let activeUploads = 0;
@@ -64,9 +64,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   function account(req, now) {
     const token = cookieToken(req);
     if (!token) return null;
-    const user=db.prepare('SELECT a.id,a.email,EXISTS(SELECT 1 FROM moderators m WHERE m.account_id=a.id) AS moderator FROM accounts a JOIN sessions s ON s.account_id=a.id WHERE s.token_hash=? AND s.expires_at>?').get(sha(token),now) || null;
-    if(user)touchSession(db,sha(token),req.headers['user-agent'],now);
-    return user;
+    return authRepository.current(sha(token),req.headers['user-agent'],now);
   }
   function requireAccount(req, now) {
     const user = account(req,now);
@@ -81,20 +79,11 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
   function setCookie(res, token, age) {
     res.setHeader('Set-Cookie','ll_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(secureCookies?'; Secure':''));
   }
-  async function session(req,res,id,now) {
+  async function session(req,res,id,now,newAccount) {
     const token=randomBytes(32).toString('hex'),hash=sha(token);
     const previous=cookieToken(req),old=previous?sha(previous):null;
-    const oldAccount=old?db.prepare('SELECT account_id FROM sessions WHERE token_hash=?').get(old)?.account_id:null;
-    db.exec('BEGIN IMMEDIATE');
-    try{
-      if(old)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(old);
-      db.prepare('DELETE FROM sessions WHERE account_id=? AND expires_at<=?').run(id,now);
-      if(db.prepare('SELECT count(*) AS n FROM sessions WHERE account_id=? AND expires_at>?').get(id,now).n>=20)throw fail(409,'Limite de sessões atingido. Encerre uma sessão em um dispositivo conectado.');
-      db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash,id,now+7*DAY);
-      recordSession(db,hash,req.headers['user-agent'],now);
-      db.exec('COMMIT');
-    }catch(error){db.exec('ROLLBACK');throw error;}
-    if(old)try{await presence.remove(old,oldAccount);}catch{/* Expiry bounds stale presence; authentication is already committed. */}
+    const {oldAccount}=authRepository.createSession({id,hash,old,agent:req.headers['user-agent'],now,newAccount});
+    if(old)try{await presence.remove(old,oldAccount);}catch{/* TTL bounds stale presence. */}
     setCookie(res,token,7*86400);
   }
   const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json});
@@ -128,47 +117,49 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
           if (path.endsWith('/register')) {
             const hash=await passwordHash(input.password);
             const id=randomUUID();
-            try {db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,email,hash,now);}
-            catch (error) {if(String(error.code).startsWith('ERR_SQLITE') && String(error.message).includes('UNIQUE')) throw fail(409,'Não foi possível cadastrar esta conta.');throw error;}
-            await session(req,res,id,clock());return json(res,201,{id,email,moderator:false,display_name:null});
+            await session(req,res,id,clock(),{email,passwordHash:hash});return json(res,201,{id,email,moderator:false,display_name:null});
           }
-          const user=db.prepare('SELECT * FROM accounts WHERE email=?').get(email);
+          const user=authRepository.lookup(email);
           const ok=await checkPassword(input.password,user?.password_hash || ('0'.repeat(32)+':'+ '0'.repeat(128)));
           if(!user || !ok) throw fail(401,'Credenciais inválidas.');
-          await session(req,res,user.id,clock());return json(res,200,{id:user.id,email:user.email,display_name:displayName(db,user.id),moderator:!!db.prepare('SELECT 1 FROM moderators WHERE account_id=?').get(user.id)});
+          await session(req,res,user.id,clock());return json(res,200,authRepository.identity(user.id));
         } finally {activeAuth--;}
       }
       if(path==='/api/auth/logout' && method==='POST'){
-        const token=cookieToken(req);if(token){const key=sha(token),owner=db.prepare('SELECT account_id FROM sessions WHERE token_hash=?').get(key)?.account_id;db.prepare('DELETE FROM sessions WHERE token_hash=?').run(key);try{await presence.remove(key,owner);}catch{/* TTL expires stale presence. */}}
+        const token=cookieToken(req);if(token){const key=sha(token),owner=authRepository.logout(key);try{await presence.remove(key,owner);}catch{/* TTL expires stale presence. */}}
         setCookie(res,'',0);return json(res,200,{ok:true});
       }
       if(path==='/api/me/sessions'&&method==='GET'){
         const user=requireAccount(req,now);
-        return json(res,200,{items:listSessions(db,user.id,sha(cookieToken(req)),now)});
+        return json(res,200,{items:authRepository.list(user.id,sha(cookieToken(req)),now)});
       }
       if(path==='/api/me/sessions/others'&&method==='DELETE'){
         const user=requireAccount(req,now);
-        return json(res,200,await revokeOthers(db,user.id,sha(cookieToken(req)),presence));
+        const removed=authRepository.revokeOthers(user.id,sha(cookieToken(req)));
+        await Promise.allSettled(removed.map(hash=>Promise.resolve().then(()=>presence.remove(hash,user.id))));
+        return json(res,200,{revoked:removed.length});
       }
       const deviceRoute=path.match(/^\/api\/me\/sessions\/([a-f0-9-]{36})$/);
       if(deviceRoute&&method==='DELETE'){
         const user=requireAccount(req,now);
-        return json(res,200,await revokeSession(db,user.id,sha(cookieToken(req)),deviceRoute[1],now,presence));
+        const removed=authRepository.revoke(user.id,sha(cookieToken(req)),deviceRoute[1],now);
+        try{await presence.remove(removed,user.id);}catch{}
+        return json(res,200,{ok:true});
       }
       if(path==='/api/me/presence' && method==='POST'){
         requireAccount(req,now);
         const input=await body(req);
         if(!['available','busy','offline'].includes(input.state))throw fail(400,'Disponibilidade inválida.');
         const key=sha(cookieToken(req));
-        const session=db.prepare('SELECT account_id,expires_at FROM sessions WHERE token_hash=? AND expires_at>?').get(key,clock());
+        const session=authRepository.liveSession(key,clock());
         if(!session)throw fail(401,'Sessão expirada.');
         if(!await presence.update(key,session.account_id,input.state,session.expires_at))throw fail(503,'Presença temporariamente indisponível.');
-        if(!db.prepare('SELECT 1 FROM sessions WHERE token_hash=? AND expires_at>?').get(key,clock())){try{await presence.remove(key,session.account_id);}catch{}throw fail(401,'Sessão expirada.');}
+        if(!authRepository.liveSession(key,clock())){try{await presence.remove(key,session.account_id);}catch{}throw fail(401,'Sessão expirada.');}
         return json(res,200,{state:await presence.get(session.account_id)});
       }
       if(path==='/api/me' && method==='GET'){
         const user=requireAccount(req,now);
-        return json(res,200,{account:{...user,display_name:displayName(db,user.id)}});
+        return json(res,200,{account:authRepository.identity(user.id)});
       }
       if(path==='/api/me/name'&&method==='POST'){
         requireAccount(req,now);const input=await body(req);const user=requireAccount(req,clock());

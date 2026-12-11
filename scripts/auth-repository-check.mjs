@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+export async function exerciseAuthRepository(repo){
+ const now=Date.now(),id=randomUUID(),email=id+'@example.test',hash=randomUUID(),other=randomUUID();
+ const create=(data={})=>repo.createSession({id,hash,old:null,agent:'Mozilla/5.0 Chrome/123.0',now,...data});
+ await create({newAccount:{email,passwordHash:'fixture'}});
+ assert.equal((await repo.lookup(email)).id,id);
+ assert.equal((await repo.identity(id)).moderator,false);
+ assert.equal((await repo.current(hash,'Browser',now)).id,id);
+ assert.equal(await repo.current('absent','Browser',now),null);
+ assert.equal(await repo.current(hash,'Browser',now+7*86400000),null);
+ await assert.rejects(async()=>create({id:randomUUID(),hash:randomUUID(),newAccount:{email,passwordHash:'fixture'}}),e=>e.status===409);
+ await assert.rejects(async()=>create({id:randomUUID(),newAccount:{email:other+'@example.test',passwordHash:'fixture'}}));
+ assert.equal(await repo.lookup(other+'@example.test'),undefined);
+ const sessions=await repo.list(id,hash,now);
+ assert.equal(sessions.length,1);assert.equal(sessions[0].current,true);assert.ok(!Object.hasOwn(sessions[0],'token_hash'));
+ await create({hash:other});
+ const device=(await repo.list(id,hash,now)).find(r=>!r.current);
+ await assert.rejects(async()=>repo.revoke(randomUUID(),hash,device.id,now),e=>e.status===404);
+ await assert.rejects(async()=>repo.revoke(id,hash,sessions[0].id,now),e=>e.status===409);
+ assert.equal(await repo.revoke(id,hash,device.id,now),other);
+ assert.equal(await repo.current(other,'Browser',now),null);
+ const attempts=await Promise.allSettled(Array.from({length:21},()=>Promise.resolve().then(()=>create({hash:randomUUID()}))));
+ assert.equal(attempts.filter(r=>r.status==='fulfilled').length,19);
+ assert.equal((await repo.list(id,hash,now)).length,20);
+ assert.equal((await repo.revokeOthers(id,hash)).length,19);
+ assert.equal((await repo.list(id,hash,now)).length,1);
+ const replacement=randomUUID();
+ await create({hash:replacement,old:hash});
+ assert.equal(await repo.current(hash,'Browser',now),null);
+ assert.equal((await repo.current(replacement,'Browser',now)).id,id);
+ assert.equal(await repo.logout(replacement),id);
+ assert.equal(await repo.current(replacement,'Browser',now),null);
+}
