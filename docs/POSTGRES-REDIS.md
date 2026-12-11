@@ -36,3 +36,7 @@ O novo auth-repository.mjs é usado pela API SQLite existente e executa os mesmo
 ## Classificados e moderação
 
 A API existente usa listing-repository.mjs para criar, listar, excluir e aprovar anúncios, servir fotos, gerir bloqueios e denúncias e conservar evidências. O mesmo programa parametrizado é testado com PostgreSQL. A criação concorrente e a revisão são transacionais, e a proteção bilateral por bloqueio e por visibilidade de foto é mantida. Os chamadores antigos de safety.mjs permanecem compatíveis. O motor do servidor ainda é SQLite: não habilite PostgreSQL como banco principal até concluir comunidade, conversas, chaves e filas. A instalação continua nativa.
+
+## Mural público
+
+As rotas do mural agora usam community-repository.mjs, compartilhado com PostgreSQL: publicações, comentários, curtidas, bloqueios, denúncias, revisão e exclusão. Limites concorrentes são protegidos pelas transações do repositório, e a contagem de curtidas e a marcação de curtida própria integram a consulta do feed. A expiração e a preservação de denúncias continuam como antes. A API ainda usa SQLite; PostgreSQL está em preparação, não como banco operacional. Conversas privadas, chaves e transporte precisam ser portados antes da troca.
