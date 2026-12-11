@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createMessageQueue,makeMessages} from '../server/messages.mjs';
 test('inbox e recibos temporários somente para contas autorizadas',async()=>{
  const db=openStore();let now=1000;

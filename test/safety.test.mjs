@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {blockListing,isBlocked,reportListing,reviewReport} from '../server/safety.mjs';
-import {sweepExpired} from '../server/maintenance.mjs';
+import {sweepExpired} from '../test-support/maintenance.mjs';
 test('bloqueio bilateral, denúncias únicas e evidência após expiração',()=>{
  const db=openStore();try{
  for(const id of ['a','b','m'])db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,id+'@test.example','fake',0);

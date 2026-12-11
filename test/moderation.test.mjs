@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {makeServer} from '../server/index.mjs';
-import {openStore} from '../server/store.mjs';
-import {sweepExpired} from '../server/maintenance.mjs';
+import {makeServer} from '../test-support/index.mjs';
+import {openStore} from '../test-support/store.mjs';
+import {sweepExpired} from '../test-support/maintenance.mjs';
 test('moderação exige privilégio e expiração remove anúncios de teste',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'ll-test-'));const dbPath=join(dir,'test.sqlite');let now=Date.now();
  const server=makeServer({dbPath,clock:()=>now});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

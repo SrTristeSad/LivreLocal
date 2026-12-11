@@ -1,4 +1,4 @@
-import {expiryQueries} from './db-repositories.mjs';
+import {expiryQueries} from '../server/db-repositories.mjs';
 // Development retention only. The legacy synchronous SQLite path shares the
 // same statements with the async repository; production retention is pending.
 export function sweepExpired(db,now=Date.now()){

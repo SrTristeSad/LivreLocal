@@ -13,8 +13,8 @@
     "test:browser": "node scripts/install-browser.mjs && node scripts/browser-smoke.mjs",
     "setup:key": "node server/setup-key-cli.mjs",
     "start:server": "bash iniciar.sh",
-    "postgres:prepare": "node server/postgres-cli.mjs prepare",
-    "postgres:import": "node server/postgres-cli.mjs import",
+    "postgres:prepare": "node tools/postgres-cli.mjs prepare",
+    "postgres:import": "node tools/postgres-cli.mjs import",
     "services:check": "node server/services-check.mjs"
   },
   "dependencies": {

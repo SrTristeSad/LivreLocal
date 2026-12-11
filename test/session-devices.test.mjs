@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
-import {makeServer} from '../server/index.mjs';
-import {openStore} from '../server/store.mjs';
+import {makeServer} from '../test-support/index.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {listSessions,deviceLabel} from '../server/session-devices.mjs';
-import {sweepExpired} from '../server/maintenance.mjs';
+import {sweepExpired} from '../test-support/maintenance.mjs';
 test('legacy sessions use opaque IDs; metadata expires with session',()=>{
  const db=openStore();
  try{

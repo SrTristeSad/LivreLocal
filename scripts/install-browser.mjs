@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium} from 'playwright';
-import {makeServer} from '../server/index.mjs';
+import {makeServer} from '../test-support/index.mjs';
 const key=randomBytes(32).toString('hex'),server=makeServer({webSetup:true,installKey:key});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;

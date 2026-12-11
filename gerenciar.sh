@@ -3,7 +3,6 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
-export DB_PATH="${DB_PATH:-$PWD/data/livrelocal.sqlite}"
 if [[ "$(id -u)" == 0 ]]; then
   echo "Use o mesmo usuario sem privilegios que executa o projeto." >&2
   exit 1
@@ -18,7 +17,7 @@ case "${1:-}" in
     node server/moderator-cli.mjs "$2" "$3"
     ;;
   status)
-    PORT="${PORT:-3080}" node --input-type=module -e "const base='http://127.0.0.1:'+process.env.PORT;try{const r=await fetch(base+'/api/health',{signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(d.status!=='ok'||d.mode!=='prototype')throw Error('Servico inesperado');console.log('LivreLocal respondeu em '+base);}catch(e){console.error('Servico indisponivel: '+e.message);process.exitCode=1;}"
+    PORT="${PORT:-3080}" node --input-type=module -e "const base='http://127.0.0.1:'+process.env.PORT;try{const r=await fetch(base+'/api/health',{signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();if(d.status!=='ok'||d.mode!=='prototype'||d.database!=='postgres'||d.redis!==true)throw Error('Servico inesperado');console.log('LivreLocal respondeu em '+base);}catch(e){console.error('Servico indisponivel: '+e.message);process.exitCode=1;}"
     ;;
   *)
     echo "Uso: bash gerenciar.sh chave|moderador|status"

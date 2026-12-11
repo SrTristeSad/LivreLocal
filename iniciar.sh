@@ -8,6 +8,5 @@ if [[ "$(id -u)" == 0 ]]; then
 fi
 export HOST=127.0.0.1
 export PORT="${PORT:-3080}"
-export DB_PATH="${DB_PATH:-$PWD/data/livrelocal.sqlite}"
 export NODE_ENV=production
 exec node server/index.mjs

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {makePrivateSafety} from '../server/private-safety.mjs';
 import {createMessageQueue} from '../server/messages.mjs';
 test('denúncia voluntária, moderação restrita, bloqueio e retenção separada',async()=>{

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {sql,createSQLiteAdapter} from '../server/db-adapter.mjs';
 import {readInstallation,createInitialModerator,findAccountByEmail,findAccountIdentity,sweepExpiredAsync} from '../server/db-repositories.mjs';
 test('portable SQL binds all interpolated values and keeps quoted literals',()=>{

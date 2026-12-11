@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instalação nativa privada: Node.js e SQLite, sem Docker.
+# Instalação nativa privada: Node.js, PostgreSQL e Redis, sem Docker.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
@@ -22,7 +22,8 @@ fi
 mkdir -p data
 chmod 700 data
 npm install --omit=dev --no-audit --no-fund
-node --input-type=module -e "import sharp from 'sharp';import {DatabaseSync} from 'node:sqlite';const db=new DatabaseSync(':memory:');db.close();console.log('SQLite e Sharp disponiveis.')"
+node --input-type=module -e "import sharp from 'sharp';import pg from 'pg';import Redis from 'ioredis';console.log('Dependencias disponiveis.')"
+npm run services:check
 echo "Dependencias preparadas."
 echo "No aaPanel, use o comando npm run start:server e configure a porta 3080."
 echo "Com o servidor iniciado, consulte a chave: bash gerenciar.sh chave"

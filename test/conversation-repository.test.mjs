@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createSQLiteAdapter} from '../server/db-adapter.mjs';
 import {createLegacyConversationRepository,createAsyncConversationRepository} from '../server/conversation-repository.mjs';
 import {exerciseConversationRepository} from '../scripts/conversation-repository-check.mjs';

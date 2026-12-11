@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createMessageQueue} from '../server/messages.mjs';
 test('fila privada: consentimento, idempotência, confirmação, expiração e bloqueio',()=>{
  const db=openStore();let now=1000;

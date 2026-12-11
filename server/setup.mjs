@@ -1,15 +1,11 @@
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto';
 import {promisify} from 'node:util';
 import {readFileSync,writeFileSync,chmodSync,unlinkSync} from 'node:fs';
-import {setDisplayName,normalizeDisplayName} from './chat-identity.mjs';
+import {normalizeDisplayName} from './chat-identity.mjs';
 import {readInstallation,createInitialModerator} from './db-repositories.mjs';
 const derive=promisify(scrypt),KEY=/^[a-f0-9]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest();
 const fail=(status,message)=>Object.assign(Error(message),{status});
-export function setupRequired(db){
- return !db.prepare('SELECT 1 FROM installation WHERE id=1').get()&&!db.prepare('SELECT 1 FROM accounts LIMIT 1').get();
-}
-export function setupKeyPath(dbPath){return dbPath+'.install-key';}
 export function readOrCreateKey(path){
  try{writeFileSync(path,randomBytes(32).toString('hex')+'\n',{flag:'wx',mode:0o600});}
  catch(error){if(error.code!=='EEXIST')throw error;}
@@ -26,18 +22,18 @@ async function body(req){
  try{const v=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v;}
  catch{throw fail(400,'Dados inválidos.');}
 }
-export function makeInstaller(db,{enabled=false,keyPath,key,clock=Date.now,secureCookies=false,adapter,initialRequired=false,redisEnabled=false}={}){
+export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,secureCookies=false,adapter,initialRequired=false}={}){
+ if(adapter?.dialect!=='postgres')throw Error('PostgreSQL obrigatório.');
  let digest=null,busy=false,attempts=0,windowUntil=0;
  // Existing accounts always lock bootstrap, including databases created before this feature.
- if(enabled&&(adapter?initialRequired:setupRequired(db))){
+ if(enabled&&initialRequired){
   const secret=key??(keyPath?readOrCreateKey(keyPath):null);
   if(typeof secret!=='string'||!KEY.test(secret))throw Error('Chave de instalação indisponível.');
   digest=sha(secret);
  }
- let completed=adapter?!initialRequired:false;
+ let completed=!initialRequired;
  const required=async()=>{
   if(!enabled)return false;
-  if(!adapter)return setupRequired(db);
   if(completed)return false;
   completed=!(await readInstallation(adapter)).required;
   return !completed;
@@ -45,7 +41,7 @@ export function makeInstaller(db,{enabled=false,keyPath,key,clock=Date.now,secur
  async function handle(req,res){
   try{
    if(!enabled)throw fail(404,'Instalador desativado.');
-   if(req.method==='GET')return json(res,200,{required:await required(),database:adapter?'PostgreSQL':'SQLite',redis:redisEnabled,mode:'private-test'});
+   if(req.method==='GET')return json(res,200,{required:await required(),database:'PostgreSQL',redis:true,mode:'private-test'});
    if(req.method!=='POST')throw fail(405,'Método não permitido.');
    if(!(await required())||!digest)throw fail(409,'Instalação já concluída ou indisponível.');
    if(req.headers.origin!==(secureCookies?'https://':'http://')+req.headers.host)throw fail(403,'Origem não permitida.');
@@ -62,21 +58,8 @@ export function makeInstaller(db,{enabled=false,keyPath,key,clock=Date.now,secur
     const salt=randomBytes(16).toString('hex'),hash=salt+':'+(await derive(password,salt,64)).toString('hex'),id=randomUUID();
     const normalized=normalizeDisplayName(name);
     if(!normalized)throw fail(400,'Nome inválido.');
-    if(adapter){
-     await createInitialModerator(adapter,{id,email,passwordHash:hash,name:normalized,now:clock()});
-     completed=true;
-    }else{
-    db.exec('BEGIN IMMEDIATE');
-    try{
-     if(!setupRequired(db))throw fail(409,'Instalação já concluída.');
-     const stamp=clock();
-     db.prepare('INSERT INTO accounts VALUES (?,?,?,?)').run(id,email,hash,stamp);
-     setDisplayName(db,id,name);
-     db.prepare('INSERT INTO moderators VALUES (?)').run(id);
-     db.prepare('INSERT INTO installation(id,completed_at) VALUES (1,?)').run(stamp);
-     db.exec('COMMIT');
-    }catch(error){db.exec('ROLLBACK');throw error;}
-    }
+    await createInitialModerator(adapter,{id,email,passwordHash:hash,name:normalized,now:clock()});
+    completed=true;
     digest=null;
     if(keyPath){try{unlinkSync(keyPath);}catch{/* Database marker still prevents reuse. */}}
     return json(res,201,{ok:true});

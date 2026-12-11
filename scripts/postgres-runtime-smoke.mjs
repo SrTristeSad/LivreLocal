@@ -92,6 +92,9 @@ try{
  assert.equal((await db.get(sql`SELECT count(*) AS n FROM accounts WHERE id=${a.id}`)).n,1);
  await stop();await start();
  assert.equal((await call('/api/install')).required,false);
+ for(const path of ['/data/livrelocal.sqlite','/data/postgres.install-key','/test-support/index.mjs','/tools/import-legacy.mjs','/.env','/server/postgres.mjs']){
+  assert.equal((await fetch(base+path)).status,404,path+' must not be exposed');
+ }
  assert.equal((await login(adminData.email)).moderator,true);
  assert.equal((await call('/api/me','GET',undefined,a.cookie)).account.id,a.id);
  console.log('PostgreSQL + Redis runtime: instalação, persistência, contas, mural, classificados, chat comum e cifrado, denúncias e bloqueios aprovados.');

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createMessageQueue,makeMessages} from '../server/messages.mjs';
 test('mídias privadas: tipos, normalização, acesso, confirmação e limite',async()=>{
  const db=openStore();let now=1000;

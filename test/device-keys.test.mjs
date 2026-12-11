@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto,randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {makeDeviceKeys} from '../server/device-keys.mjs';
 import {generateIdentity,signEnrollment,identityFingerprint} from '../web/device-keys.js';
 test('enrollment proves signing-key possession, binds public keys to session and restricts directory',async()=>{

@@ -13,7 +13,17 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-if not exist node_modules\sharp\package.json (
+if not defined DATABASE_URL (
+ echo Defina DATABASE_URL antes de iniciar.
+ pause
+ exit /b 1
+)
+if not defined REDIS_URL (
+ echo Defina REDIS_URL antes de iniciar.
+ pause
+ exit /b 1
+)
+if not exist node_modules\pg\package.json (
  call npm install --omit=dev --no-audit --no-fund
  if errorlevel 1 (
   echo Nao foi possivel instalar as dependencias.

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {displayName,setDisplayName,approvedPhoto} from '../server/chat-identity.mjs';
 import {makeConversations} from '../server/conversations.mjs';
 test('nome opcional e foto temporária somente para participantes autorizados',async()=>{

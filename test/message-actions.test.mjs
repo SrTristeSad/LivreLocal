@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createMessageQueue} from '../server/messages.mjs';
 test('respostas referenciam mensagens sem guardar cópia; encaminhamento restrito',()=>{
  const db=openStore(),now=1000;

@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createSQLiteAdapter} from '../server/db-adapter.mjs';
 import {createLegacyListingRepository,createAsyncListingRepository} from '../server/listing-repository.mjs';
 import {exerciseListingRepository} from '../scripts/listing-repository-check.mjs';

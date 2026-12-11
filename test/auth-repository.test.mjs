@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {createSQLiteAdapter} from '../server/db-adapter.mjs';
 import {createLegacyAuthRepository,createAsyncAuthRepository} from '../server/auth-repository.mjs';
 import {exerciseAuthRepository} from '../scripts/auth-repository-check.mjs';

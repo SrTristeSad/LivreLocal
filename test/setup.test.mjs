@@ -4,9 +4,9 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {makeServer} from '../server/index.mjs';
-import {openStore} from '../server/store.mjs';
-import {setupKeyPath} from '../server/setup.mjs';
+import {makeServer} from '../test-support/index.mjs';
+import {openStore} from '../test-support/store.mjs';
+import {setupKeyPath} from '../test-support/setup.mjs';
 async function start(options){
  const server=makeServer(options);await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const base='http://127.0.0.1:'+server.address().port;

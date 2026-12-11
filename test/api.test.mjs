@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeServer} from '../server/index.mjs';
+import {makeServer} from '../test-support/index.mjs';
 test('cadastro, sessão, anúncios pendentes e autorização',async t=>{
  let now=Date.now();const server=makeServer({clock:()=>now});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

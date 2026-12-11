@@ -3,9 +3,10 @@ import {mkdtempSync,rmSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
-import {makeServer,makePostgresServer} from '../server/index.mjs';
+import {makePostgresServer} from '../server/index.mjs';
+import {makeServer} from '../test-support/index.mjs';
 import {createPostgresAdapter,sql} from '../server/db-adapter.mjs';
-import {openStore} from '../server/store.mjs';
+import {openStore} from '../test-support/store.mjs';
 
 const dir=mkdtempSync(join(tmpdir(),'ll-browser-')),dbPath=join(dir,'smoke.sqlite');
 const pgMode=process.env.LL_TEST_POSTGRES_RUNTIME==='1';

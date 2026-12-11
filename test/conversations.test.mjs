@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeServer} from '../server/index.mjs';
-import {openStore} from '../server/store.mjs';
+import {makeServer} from '../test-support/index.mjs';
+import {openStore} from '../test-support/store.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {sweepExpired} from '../server/maintenance.mjs';
+import {sweepExpired} from '../test-support/maintenance.mjs';
 test('convites privados exigem consentimento, disponibilidade e respeitam bloqueios',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'ll-chat-')),dbPath=join(dir,'test.sqlite');let now=Date.now();
  const server=makeServer({dbPath,clock:()=>now});await new Promise(r=>server.listen(0,'127.0.0.1',r));
