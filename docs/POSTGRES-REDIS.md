@@ -40,3 +40,7 @@ A API existente usa listing-repository.mjs para criar, listar, excluir e aprovar
 ## Mural público
 
 As rotas do mural agora usam community-repository.mjs, compartilhado com PostgreSQL: publicações, comentários, curtidas, bloqueios, denúncias, revisão e exclusão. Limites concorrentes são protegidos pelas transações do repositório, e a contagem de curtidas e a marcação de curtida própria integram a consulta do feed. A expiração e a preservação de denúncias continuam como antes. A API ainda usa SQLite; PostgreSQL está em preparação, não como banco operacional. Conversas privadas, chaves e transporte precisam ser portados antes da troca.
+
+## Conversas privadas (convites e permissões)
+
+O repositório conversation-repository.mjs centraliza convites, participação, aceitação, recusa, encerramento, nomes e fotos temporárias. As rotas existentes utilizam o repositório legado; o mesmo programa é exercitado com PostgreSQL. A criação concorrente de convite é serializada e revalida o anúncio e os bloqueios após consultar a presença Redis. O transporte de mensagens comum e cifrado e as denúncias privadas ainda precisam ser convertidos. Nenhuma troca de banco operacional foi realizada.
