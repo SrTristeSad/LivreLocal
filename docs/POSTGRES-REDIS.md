@@ -24,3 +24,7 @@ npm run postgres:import -- data/livrelocal.sqlite
 ```
 
 O comando não altera o SQLite e não troca o banco em execução. A aplicação ainda usa SQLite para contas, anúncios, moderação e conversas, inclusive no instalador visual. Não use o PostgreSQL copiado como fonte principal antes de portar e testar todas as consultas. O teste de integração usa serviços temporários no CI; a instalação nativa no aaPanel não depende de containers. Não exponha o protótipo na internet.
+
+## Camada de acesso assíncrona (em migração)
+
+server/db-adapter.mjs introduz queries parametrizadas com parâmetros nativos de cada banco, pool PostgreSQL, conversão segura de inteiros BIGINT, transações presas à mesma conexão, e uma fila por conexão SQLite exclusiva. Não use o adaptador SQLite sobre o handle síncrono do servidor antigo. server/db-repositories.mjs contém os repositórios iniciais de identidade, instalação e expiração. O servidor SQLite já reutiliza as mesmas instruções de expiração; a versão assíncrona é verificada nos dois bancos. Os testes PostgreSQL verificam rollback, persistência, bootstrap concorrente e manutenção. A API pública e o instalador ainda utilizam SQLite: nenhum dado operacional foi dividido entre os bancos, e DATABASE_URL não seleciona o banco principal. A conversão dos repositórios de autenticação, sessões, anúncios, moderação e transporte ainda é necessária antes de ativar PostgreSQL.
