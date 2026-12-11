@@ -10,6 +10,8 @@ import {makeServer} from '../server/index.mjs';
 import {sql,createPostgresAdapter} from '../server/db-adapter.mjs';
 import {createAsyncAuthRepository} from '../server/auth-repository.mjs';
 import {exerciseAuthRepository} from './auth-repository-check.mjs';
+import {createAsyncListingRepository} from '../server/listing-repository.mjs';
+import {exerciseListingRepository} from './listing-repository-check.mjs';
 import {findAccountByEmail,findAccountIdentity,readInstallation,sweepExpiredAsync,createInitialModerator} from '../server/db-repositories.mjs';
 const dir=mkdtempSync(join(tmpdir(),'ll-services-')),path=join(dir,'db.sqlite'),now=Date.now(),a=randomUUID(),b=randomUUID(),listing=randomUUID(),conv=randomUUID();
 let pg,redis,server,adapter;
@@ -53,6 +55,7 @@ try{
   assert.equal((await findAccountIdentity(adapter,initial.id))?.moderator===true||(await adapter.all(sql`SELECT account_id FROM moderators`)).length===1,true);
  }
  await exerciseAuthRepository(createAsyncAuthRepository(adapter));
+ await exerciseListingRepository(createAsyncListingRepository(adapter),adapter);
  redis=await connectRedis(process.env.REDIS_URL);let time=now;
  const p=createRedisPresence(redis,{clock:()=>time,prefix:'ll-test:'+randomUUID()});
  assert.equal(await p.get(a),'offline');assert.equal(await p.update('s1',a,'available'),true);

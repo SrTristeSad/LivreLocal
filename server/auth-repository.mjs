@@ -3,22 +3,7 @@ import {sql} from './db-adapter.mjs';
 import {deviceLabel} from './session-devices.mjs';
 const DAY=86400000,FIVE_MINUTES=300000;
 const fail=(status,message)=>Object.assign(Error(message),{status});
-const get=q=>({op:'get',q}),all=q=>({op:'all',q}),run=q=>({op:'run',q});
-// Transaction programs use bound SQL and never await external work. SQLite
-// executes synchronously on its legacy connection; PostgreSQL uses one client.
-function driveSync(db,program){
- let step=program.next();
- while(!step.done){
-  const {op,q}=step.value;
-  step=program.next(db.prepare(q.sqlite)[op](...q.values));
- }
- return step.value;
-}
-async function driveAsync(db,program){
- let step=program.next();
- while(!step.done){const {op,q}=step.value;step=program.next(await db[op](q));}
- return step.value;
-}
+import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
 function* lookup(email){
  return yield get(sql`SELECT id,email,password_hash,created_at FROM accounts WHERE email=${email}`);
 }
@@ -92,14 +77,5 @@ function repository(execute){
   liveSession:(hash,now)=>execute(liveSession(hash,now),false)
  };
 }
-export function createLegacyAuthRepository(db){
- return repository((program,write)=>{
-  if(!write)return driveSync(db,program);
-  db.exec('BEGIN IMMEDIATE');
-  try{const result=driveSync(db,program);db.exec('COMMIT');return result;}
-  catch(error){db.exec('ROLLBACK');throw error;}
- });
-}
-export function createAsyncAuthRepository(adapter){
- return repository((program,write)=>write?adapter.transaction(tx=>driveAsync(tx,program),{authLock:true}):driveAsync(adapter,program));
-}
+export function createLegacyAuthRepository(db){return repository(legacyExecutor(db));}
+export function createAsyncAuthRepository(adapter){return repository(asyncExecutor(adapter));}

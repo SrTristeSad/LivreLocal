@@ -32,3 +32,7 @@ server/db-adapter.mjs introduz queries parametrizadas com parâmetros nativos de
 ## Autenticação e sessões compartilhadas
 
 O novo auth-repository.mjs é usado pela API SQLite existente e executa os mesmos programas de consulta e transação pelo adaptador PostgreSQL nos testes. Cadastro e primeira sessão são atômicos; conflito de e-mail não depende do texto de erro do banco. Login, autenticação por token hash, metadados de dispositivo, limite de 20 sessões, revogação, logout e rotação de sessão usam consultas compartilhadas. O PostgreSQL serializa mutações de autenticação por advisory lock transacional (provisório, global), evitando ultrapassar o limite com logins concorrentes; antes de habilitar múltiplos processos será necessário revisar contenção e o restante da API. Os testes exercitam rollback de cadastro, isolamento entre contas e limite concorrente em ambos os bancos. O servidor continua usando SQLite até a migração dos demais módulos; não existe banco misto.
+
+## Classificados e moderação
+
+A API existente usa listing-repository.mjs para criar, listar, excluir e aprovar anúncios, servir fotos, gerir bloqueios e denúncias e conservar evidências. O mesmo programa parametrizado é testado com PostgreSQL. A criação concorrente e a revisão são transacionais, e a proteção bilateral por bloqueio e por visibilidade de foto é mantida. Os chamadores antigos de safety.mjs permanecem compatíveis. O motor do servidor ainda é SQLite: não habilite PostgreSQL como banco principal até concluir comunidade, conversas, chaves e filas. A instalação continua nativa.
