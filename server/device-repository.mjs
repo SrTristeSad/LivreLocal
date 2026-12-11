@@ -83,6 +83,24 @@ function* reserve(conversation,sessionId,peerId,messageId,now){
  yield run(sql`INSERT INTO sealed_message_ids(conversation_id,sender_session,message_id) VALUES (${conversation},${sessionId},${messageId})`);
  return p;
 }
+// Check all queued pairs in bounded batches, including both device sessions,
+// reciprocal consent, conversation membership and bilateral blocks.
+function* activePairs(pairs,now){
+ const result=[];
+ for(let offset=0;offset<pairs.length;offset+=250){
+  const values=[JSON.stringify(pairs.slice(offset,offset+250)),now,now,now];
+  const joins=" JOIN conversations c ON c.id=q.conversation JOIN sealed_consents x ON x.conversation_id=c.id AND x.session_id=q.sender AND x.peer_id=q.recipient JOIN sealed_consents y ON y.conversation_id=c.id AND y.session_id=q.recipient AND y.peer_id=q.sender JOIN session_devices d1 ON d1.id=q.sender JOIN sessions s1 ON s1.token_hash=d1.token_hash JOIN session_keys k1 ON k1.session_id=d1.id JOIN session_devices d2 ON d2.id=q.recipient JOIN sessions s2 ON s2.token_hash=d2.token_hash JOIN session_keys k2 ON k2.session_id=d2.id";
+  const conditions=" AND ((c.sender_id=s1.account_id AND c.recipient_id=s2.account_id) OR (c.recipient_id=s1.account_id AND c.sender_id=s2.account_id)) AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner_id=s1.account_id AND b.target_id=s2.account_id) OR (b.owner_id=s2.account_id AND b.target_id=s1.account_id))";
+  const columns="SELECT q.conversation,q.sender,q.recipient FROM ";
+  const rows=yield all({
+   sqlite:columns+"(SELECT json_extract(value,'$.conversation') AS conversation,json_extract(value,'$.sender') AS sender,json_extract(value,'$.recipient') AS recipient FROM json_each(?)) q"+joins+" WHERE c.status='accepted' AND c.expires_at>? AND s1.expires_at>? AND s2.expires_at>?"+conditions,
+   postgres:columns+"jsonb_to_recordset($1::jsonb) AS q(conversation text,sender text,recipient text)"+joins+" WHERE c.status='accepted' AND c.expires_at>$2 AND s1.expires_at>$3 AND s2.expires_at>$4"+conditions,
+   values
+  });
+  result.push(...rows);
+ }
+ return result;
+}
 function repository(execute){return {
  session:(...a)=>execute(session(...a)),
  own:(...a)=>execute(own(...a),true),
@@ -93,7 +111,8 @@ function repository(execute){return {
  pair:(...a)=>execute(pair(...a),true),
  consent:(...a)=>execute(consent(...a),true),
  revoke:(...a)=>execute(revoke(...a),true),
- reserve:(...a)=>execute(reserve(...a),true)
+ reserve:(...a)=>execute(reserve(...a),true),
+ activePairs:(...a)=>execute(activePairs(...a))
 };}
 export function createLegacyDeviceRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncDeviceRepository(db){return repository(asyncExecutor(db));}

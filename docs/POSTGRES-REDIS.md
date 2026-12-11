@@ -52,3 +52,7 @@ A fila comum utiliza as permissões do repositório de conversas, com um executo
 ## Chaves de dispositivos e consentimentos cifrados
 
 O registro de chaves públicas, consumo de desafios e diretório de chaves usam device-repository.mjs, compatível com os dois bancos. O registro verifica assinatura ECDSA antes de consumir o desafio em uma transação. As chaves privadas permanecem no cliente. O repositório também possui operações transacionais de consentimento mútuo, revogação, autorização e reserva de identificador de envelope; a fila cifrada antiga ainda precisa ser conectada a essas operações. O protocolo continua experimental e não auditado. Nenhuma troca de banco operacional foi realizada.
+
+## Transporte cifrado
+
+O transporte cifrado agora utiliza device-repository.mjs para consultar sessões, consentimentos e reservar identificadores em transação. O modo assíncrono serializa operações sobre a fila em memória; a limpeza valida pares em lotes. O envelope permanece temporário, fora do PostgreSQL, que guarda apenas a reserva do identificador de mensagem. Falhas de consulta não liberam conteúdo nem apagam automaticamente os registros ainda válidos. Os testes de integração usam criptografia real e cobrem consentimento, mídia, ACK, replay após reinício e bloqueio. O protocolo continua experimental, não auditado e sem sigilo futuro. A aplicação ainda usa SQLite; faltam denúncias privadas e a ativação integrada do novo banco.
