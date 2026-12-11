@@ -6,6 +6,10 @@ Classificados pessoais temporários e comunidade.
 
 Com Docker Engine e Compose v2 instalados, execute `bash instalar.sh` na pasta do repositório. O serviço fica disponível apenas em 127.0.0.1:3080 da VPS, acessível via túnel SSH. Consulte [o guia de instalação](docs/INSTALACAO.md) para conectar pelo Windows, conceder moderação e administrar o serviço. Não é uma instalação pública.
 
+## Assistente de instalação web
+
+Em uma base nova, o servidor iniciado por `npm start` ou pelo Docker redireciona para `/install`. O SQLite é preparado automaticamente, mas cadastro/login ficam bloqueados até configurar o primeiro moderador. Para consultar a chave de instalação, use `npm run setup:key` (Windows/Linux local, segundo terminal) ou `bash gerenciar.sh chave` (Docker). A chave é aleatória, persistida em arquivo privado ao lado do banco enquanto a instalação estiver pendente; nunca é retornada pela API. A instalação exige origem válida, limita tentativas e grava conta, nome, permissão e marcador em uma transação. Bases existentes com contas e bases concluídas não podem ser reinstaladas pelo navegador. A conta inicial precisa entrar após concluir. O instalador não publica domínio ou ativa categorias restritas.
+
 ## Teste local
 
 Node.js 22.13 ou superior. Instale a dependência de processamento de imagens Sharp.

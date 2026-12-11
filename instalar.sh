@@ -28,5 +28,6 @@ fi
 docker compose ps
 echo "Porta privada publicada:"
 docker compose port app 3000
-echo "Acesse via tunel SSH. Leia docs/INSTALACAO.md."
+echo "Acesse /install via tunel SSH. Leia docs/INSTALACAO.md."
+echo "Para consultar a chave inicial: bash gerenciar.sh chave"
 echo "Banco persistente; nao execute docker compose down -v."

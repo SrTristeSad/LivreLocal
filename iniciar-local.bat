@@ -21,7 +21,8 @@ if not exist node_modules\sharp\package.json (
   exit /b 1
  )
 )
-echo Abra http://127.0.0.1:3000 no navegador.
+echo Abra http://127.0.0.1:3000/install no navegador.
+echo Para obter a chave inicial, em outro terminal execute npm run setup:key.
 echo Para encerrar, pressione Ctrl+C.
 call npm start
 pause

@@ -33,9 +33,19 @@ ssh -N -L 3080:127.0.0.1:3080 USUARIO@IP_DA_VPS
 
 Abra http://127.0.0.1:3080 no navegador. O tráfego entre o computador e a VPS passa pelo SSH. Se alterou LL_PORT, ajuste a porta de destino do túnel. Não crie um proxy público no aaPanel. O navegador local permite Web Crypto em loopback.
 
-## 4. Conta moderadora
+## 4. Assistente de instalação no navegador
 
-Cadastre uma conta de teste exclusiva para a moderação pelo site. Copie o UUID em Minha conta. Na VPS, dentro da pasta do projeto:
+Em uma base nova, a página inicial redireciona para http://127.0.0.1:3080/install. Obtenha a chave única no terminal autorizado:
+
+```sh
+bash gerenciar.sh chave
+```
+
+Cole a chave no formulário, preencha nome, e-mail e senha do administrador e confirme. O SQLite já está configurado pelo servidor. A conta administrativa recebe a permissão de moderador em uma transação com o marcador de instalação. O formulário não altera domínio ou HTTPS. Após concluir, entre normalmente; a instalação não pode ser repetida mesmo reiniciando o container. Em bases que já possuem contas, a instalação web fica bloqueada para evitar tomada de controle; utilize o comando abaixo para gerenciar moderadores existentes.
+
+## Moderação adicional ou base existente
+
+Caso precise de um moderador adicional, cadastre uma conta de teste exclusiva para a moderação pelo site. Copie o UUID em Minha conta. Na VPS, dentro da pasta do projeto:
 
 ```sh
 bash gerenciar.sh moderador grant UUID_DA_CONTA

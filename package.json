@@ -10,7 +10,8 @@
     "start": "node server/index.mjs",
     "test": "node --test",
     "moderator": "node server/moderator-cli.mjs",
-    "test:browser": "node scripts/browser-smoke.mjs"
+    "test:browser": "node scripts/install-browser.mjs && node scripts/browser-smoke.mjs",
+    "setup:key": "node server/setup-key-cli.mjs"
   },
   "dependencies": {
     "sharp": "0.35.6"

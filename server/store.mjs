@@ -7,6 +7,7 @@ export function openStore(path = ':memory:') {
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS installation (id INTEGER PRIMARY KEY CHECK(id=1), completed_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS accounts (
       id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
       created_at INTEGER NOT NULL

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Instalação — LivreLocal</title><link rel="stylesheet" href="/style.css"><script type="module" src="/install.js"></script></head>
+<body class="install-page">
+<header><span class="brand">LivreLocal</span><small>Assistente de instalação</small></header>
+<main class="install-main">
+<section class="panel install-panel">
+ <h1>Configuração inicial</h1>
+ <p id="install-state" role="status">Verificando o ambiente...</p>
+ <div id="install-checks" hidden>
+  <div class="install-check"><strong>Banco de dados</strong><span>SQLite • configurado automaticamente</span></div>
+  <div class="install-check"><strong>Endereço de acesso</strong><span id="install-address"></span></div>
+  <div class="install-check"><strong>Ambiente</strong><span>Alfa privado de testes</span></div>
+ </div>
+ <form id="install-form" class="form" hidden autocomplete="off">
+  <h2>Conta administrativa inicial</h2>
+  <p class="install-tip">Use a chave de instalação disponível no terminal autorizado do servidor. Não compartilhe essa chave.</p>
+  <label class="field"><span>Chave de instalação</span><input name="key" type="password" required minlength="64" maxlength="64" autocomplete="off"></label>
+  <label class="field"><span>Nome do administrador</span><input name="name" type="text" required maxlength="40" autocomplete="nickname"></label>
+  <label class="field"><span>E-mail</span><input name="email" type="email" required maxlength="254" autocomplete="username"></label>
+  <label class="field"><span>Senha</span><input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+  <label class="field"><span>Confirmar senha</span><input name="confirm" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
+  <small>Use uma senha de 12 caracteres ou mais. A instalação não configura domínio, HTTPS público ou verificação de idade.</small>
+  <button class="primary" type="submit">Instalar LivreLocal</button>
+  <p id="install-feedback" role="status" class="feedback"></p>
+ </form>
+ <a id="install-login" class="primary" href="/#entrar" hidden>Entrar no LivreLocal</a>
+</section>
+</main>
+<footer>Ambiente privado de desenvolvimento</footer>
+</body></html>
