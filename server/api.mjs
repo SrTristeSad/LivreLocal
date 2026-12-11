@@ -2,8 +2,9 @@ import {createAsyncCommunityRepository} from './community-repository.mjs';
 import {createAsyncConversationRepository} from './conversation-repository.mjs';
 import {createAsyncDeviceRepository} from './device-repository.mjs';
 import {createAsyncPrivateRepository} from './private-repository.mjs';
-import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
-import { promisify } from 'node:util';
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import {passwordHash,checkPassword} from './passwords.mjs';
+import {withModeratorAccess} from './admin-access.mjs';
 import {makeDeviceKeys} from './device-keys.mjs';
 import {makeSealedApi} from './sealed-transport.mjs';
 import {createAsyncAuthRepository} from './auth-repository.mjs';
@@ -14,7 +15,6 @@ import {makePrivateSafety} from './private-safety.mjs';
 
 import {makeMessages} from './messages.mjs';
 import {createAsyncListingRepository} from './listing-repository.mjs';
-const derive = promisify(scrypt);
 const categories = new Set(['amizades', 'companhia', 'hobbies']);
 const sha = value => createHash('sha256').update(value).digest('hex');
 const clean = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim() : '';
@@ -40,31 +40,16 @@ async function body(req, maxBytes=16384) {
     return value;
   } catch { throw fail(400, 'JSON inválido.'); }
 }
-async function passwordHash(password) {
-  const salt = randomBytes(16).toString('hex');
-  return salt + ':' + (await derive(password, salt, 64)).toString('hex');
-}
-async function checkPassword(password, hash) {
-  const [salt, expected] = hash.split(':');
-  return timingSafeEqual(await derive(password, salt, 64), Buffer.from(expected, 'hex'));
-}
 function cookieToken(req) {
-  return (req.headers.cookie || '').match(/(?:^|;\s*)ll_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+  const pairs=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith('ll_session='));
+  if(pairs.length!==1)return undefined;
+  return /^ll_session=([a-f0-9]{64})$/.exec(pairs[0])?.[1];
 }
-export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messageQueue,sealedQueue,adapter}={}) {
+export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messageQueue,sealedQueue,adapter,authLimit}={}) {
   const authRepository=createAsyncAuthRepository(adapter);
   const listings=createAsyncListingRepository(adapter);
-  const buckets = new Map();
   let activeAuth = 0;
   let activeUploads = 0;
-  function limit(req, now) {
-    const key = req.socket.remoteAddress || 'unknown';
-    for (const [k,v] of buckets) if (v.until <= now) buckets.delete(k);
-    if (!buckets.has(key) && buckets.size >= 10000) throw fail(429, 'Tente novamente mais tarde.');
-    const bucket = buckets.get(key) || {count:0,until:now+60000};
-    buckets.set(key,bucket);
-    if (++bucket.count > 10) throw fail(429, 'Muitas tentativas.');
-  }
   async function account(req, now) {
     const token = cookieToken(req);
     if (!token) return null;
@@ -90,12 +75,13 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
     if(old)try{await presence.remove(old,oldAccount);}catch{/* TTL bounds stale presence. */}
     setCookie(res,token,7*86400);
   }
-  const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository:createAsyncCommunityRepository(adapter)});
+  const admin=(req,user,create,action)=>withModeratorAccess(adapter,{id:user.id,hash:sha(cookieToken(req)),clock},scope=>action(create(scope)));
+  const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository:createAsyncCommunityRepository(adapter),admin:(req,user,action)=>admin(req,user,createAsyncCommunityRepository,action)});
   const conversations=makeConversations(db,{clock,presence,requireAccount,body,json,repository:createAsyncConversationRepository(adapter)});
   const messages=makeMessages(messageQueue,{clock,requireAccount,body,json});
   const sealed=makeSealedApi(db,sealedQueue,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json,repository:createAsyncDeviceRepository(adapter)});
   const deviceKeys=makeDeviceKeys(db,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json,repository:createAsyncDeviceRepository(adapter)});
-  const privateSafety=makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue:messageQueue,repository:createAsyncPrivateRepository(adapter)});
+  const privateSafety=makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue:messageQueue,repository:createAsyncPrivateRepository(adapter),admin:(req,id,action)=>admin(req,{id},createAsyncPrivateRepository,action)});
   return async function api(req,res,path) {
     const method=req.method; const now=clock();
     if (!['GET','POST','DELETE'].includes(method)) return json(res,405,{error:'Método não permitido.'});
@@ -112,10 +98,10 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
       if(path==='/api/conversations'||path.startsWith('/api/conversations/'))return await conversations(req,res,path);
       if(path.startsWith('/api/community/'))return await community(req,res,path);
       if (method==='POST' && ['/api/auth/register','/api/auth/login'].includes(path)) {
-        limit(req,now);
         if (activeAuth >= 4) throw fail(429,'Tente novamente mais tarde.');
         activeAuth++;
         try {
+          await authLimit(req.socket.remoteAddress);
           const input=await body(req);const email=emailOf(input.email);
           if (!validEmail(email) || !validPassword(input.password)) throw fail(400,'E-mail inválido ou senha fora do limite de 12 a 128 caracteres.');
           if (path.endsWith('/register')) {
@@ -124,7 +110,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
             await session(req,res,id,clock(),{email,passwordHash:hash});return json(res,201,{id,email,moderator:false,display_name:null});
           }
           const user=await authRepository.lookup(email);
-          const ok=await checkPassword(input.password,user?.password_hash || ('0'.repeat(32)+':'+ '0'.repeat(128)));
+          const ok=await checkPassword(input.password,user?.password_hash);
           if(!user || !ok) throw fail(401,'Credenciais inválidas.');
           await session(req,res,user.id,clock());return json(res,200,await authRepository.identity(user.id));
         } finally {activeAuth--;}
@@ -139,7 +125,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
       }
       if(path==='/api/me/sessions/others'&&method==='DELETE'){
         const user=await requireAccount(req,now);
-        const removed=await authRepository.revokeOthers(user.id,sha(cookieToken(req)));
+        const removed=await authRepository.revokeOthers(user.id,sha(cookieToken(req)),clock());
         await Promise.allSettled(removed.map(hash=>Promise.resolve().then(()=>presence.remove(hash,user.id))));
         return json(res,200,{revoked:removed.length});
       }
@@ -191,36 +177,36 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
       }
       if(path==='/api/admin/reports'&&method==='GET'){
         const user=await requireModerator(req,now);
-        return json(res,200,{items:await listings.reportQueue(user.id)});
+        return json(res,200,{items:await admin(req,user,createAsyncListingRepository,r=>r.reportQueue(user.id))});
       }
       const reportRoute=path.match(/^\/api\/admin\/reports\/([a-f0-9-]{36})(\/photo)?$/);
       if(reportRoute&&method==='GET'&&reportRoute[2]){
         const user=await requireModerator(req,now);
-        const photo=await listings.reportPhoto(reportRoute[1],user.id);
+        const photo=await admin(req,user,createAsyncListingRepository,r=>r.reportPhoto(reportRoute[1],user.id));
         res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':photo.length,'Cross-Origin-Resource-Policy':'same-origin'});
         return res.end(photo);
       }
       if(reportRoute&&method==='POST'&&!reportRoute[2]){
         await requireModerator(req,now);const input=await body(req);
         const user=await requireModerator(req,clock());
-        await listings.reviewReport(user.id,reportRoute[1],input.decision,clock());
+        await admin(req,user,createAsyncListingRepository,r=>r.reviewReport(user.id,reportRoute[1],input.decision,clock()));
         return json(res,200,{ok:true});
       }
       const photoRoute=path.match(/^\/api\/listings\/([a-f0-9-]{36})\/photo$/);
       if(photoRoute&&method==='GET'){
         const user=await account(req,now);
-        const photo=await listings.photo(photoRoute[1],user,now);
+        const photo=user?.moderator?await admin(req,user,createAsyncListingRepository,r=>r.photo(photoRoute[1],user,clock())):await listings.photo(photoRoute[1],user,now);
         res.writeHead(200,{'Content-Type':'image/jpeg','Content-Length':photo.length,'Cross-Origin-Resource-Policy':'same-origin'});
         return res.end(photo);
       }
       if(path==='/api/admin/listings' && method==='GET'){
-        await requireModerator(req,now);
-        return json(res,200,{items:await listings.pendingList(now)});
+        const user=await requireModerator(req,now);
+        return json(res,200,{items:await admin(req,user,createAsyncListingRepository,r=>r.pendingList(clock()))});
       }
       const review=path.match(/^\/api\/admin\/listings\/([a-f0-9-]{36})$/);
       if(review&&method==='POST'){
         await requireModerator(req,now);const input=await body(req);const user=await requireModerator(req,clock());
-        await listings.review(review[1],user.id,input.decision,clock());
+        await admin(req,user,createAsyncListingRepository,r=>r.review(review[1],user.id,input.decision,clock()));
         return json(res,200,{ok:true});
       }
       if(path==='/api/listings' && method==='GET'){

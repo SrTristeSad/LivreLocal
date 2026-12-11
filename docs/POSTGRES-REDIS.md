@@ -28,3 +28,7 @@ Os testes de banco e navegador usam PostgreSQL e Redis reais em bases descartáv
 ## Limites atuais
 
 Use um único processo Node.js. Filas comuns e cifradas permanecem em RAM, e não há histórico privado permanente no banco além de evidências voluntariamente enviadas em denúncias. Redis controla presença; o protocolo cifrado é experimental e não auditado. A remoção do modo alternativo reduz a superfície de configuração, mas não garante ausência de vulnerabilidades. Não exponha este alfa publicamente.
+
+## Proteções de autenticação
+
+Cadastro e login compartilham contadores atômicos no Redis: 10 tentativas por endereço de conexão e 60 no total por janela de 60 segundos. Não são usados cabeçalhos de IP encaminhados pelo cliente. A janela sobrevive ao reinício do Node.js enquanto o Redis mantém os contadores; as chaves expiram e não armazenam senhas ou e-mails. Em túnel SSH ou proxy local, os clientes compartilham o limite do endereço local. Antes de uma publicação pública, será necessária uma política de proxy confiável e limites adequados. Falhas do Redis impedem novas autenticações, sem fallback. A revogação de sessões exige sessão ativa do solicitante dentro da transação. A moderação de anúncios, comunidade e denúncias revalida sessão e cargo na transação da operação, usando o mesmo bloqueio das revogações. O hash de senha mantém o formato scrypt anterior e trata hashes inválidos sem revelar detalhes.

@@ -1,10 +1,10 @@
-import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto';
-import {promisify} from 'node:util';
+import {randomUUID,timingSafeEqual,createHash} from 'node:crypto';
+import {passwordHash} from './passwords.mjs';
 import {unlinkSync} from 'node:fs';
 import {readOrCreateKey} from './install-key.mjs';
 import {normalizeDisplayName} from './chat-identity.mjs';
 import {readInstallation,createInitialModerator} from './db-repositories.mjs';
-const derive=promisify(scrypt),KEY=/^[a-f0-9]{64}$/;
+const KEY=/^[a-f0-9]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest();
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
@@ -48,7 +48,7 @@ export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,secureCo
     const email=typeof input.email==='string'?input.email.trim().toLowerCase():'';
     const password=input.password,name=input.name;
     if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof password!=='string'||password.length<12||password.length>128||typeof name!=='string'||!name.trim()||name.length>40)throw fail(400,'Preencha nome, e-mail válido e senha de 12 a 128 caracteres.');
-    const salt=randomBytes(16).toString('hex'),hash=salt+':'+(await derive(password,salt,64)).toString('hex'),id=randomUUID();
+    const hash=await passwordHash(password),id=randomUUID();
     const normalized=normalizeDisplayName(name);
     if(!normalized)throw fail(400,'Nome inválido.');
     await createInitialModerator(adapter,{id,email,passwordHash:hash,name:normalized,now:clock()});

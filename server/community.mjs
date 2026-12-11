@@ -1,5 +1,5 @@
 const fail=(status,message)=>Object.assign(Error(message),{status});
-export function makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository}){
+export function makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository,admin}){
  return async function community(req,res,path){
   const method=req.method,now=clock();
   if(path==='/api/community/posts'){
@@ -16,17 +16,17 @@ export function makeCommunity(db,{clock,account,requireAccount,requireModerator,
   }
   if(path==='/api/community/admin/queue'&&method==='GET'){
    const user=await requireModerator(req,now);
-   return json(res,200,{items:await repository.queue(user.id,now)});
+   return json(res,200,{items:await admin(req,user,r=>r.queue(user.id,clock()))});
   }
   if(path==='/api/community/admin/reports'&&method==='GET'){
    const user=await requireModerator(req,now);
-   return json(res,200,{items:await repository.reports(user.id)});
+   return json(res,200,{items:await admin(req,user,r=>r.reports(user.id))});
   }
   const review=path.match(/^\/api\/community\/admin\/(queue|reports)\/([a-f0-9-]{36})$/);
   if(review&&method==='POST'){
    const first=await requireModerator(req,now),input=await body(req),user=await requireModerator(req,clock());
    if(first.id!==user.id)throw fail(401,'Sessão alterada.');
-   return json(res,200,await repository.review(user.id,review[2],review[1],input.decision,clock()));
+   return json(res,200,await admin(req,user,r=>r.review(user.id,review[2],review[1],input.decision,clock())));
   }
   const match=path.match(/^\/api\/community\/entries\/([a-f0-9-]{36})(?:\/(comments|like|report|block))?$/);
   if(!match)throw fail(404,'Rota não encontrada.');

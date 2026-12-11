@@ -50,14 +50,20 @@ function* logout(hash){
  yield run(sql`DELETE FROM sessions WHERE token_hash=${hash}`);
  return row?.account_id??null;
 }
+function* verifySession(account,hash,now){
+ const current=yield* liveSession(hash,now);
+ if(!current||current.account_id!==account)throw fail(401,'Sessão expirada.');
+}
 function* revoke(account,hash,id,now){
+ yield* verifySession(account,hash,now);
  const row=yield get(sql`SELECT s.token_hash FROM sessions s JOIN session_devices d ON d.token_hash=s.token_hash WHERE s.account_id=${account} AND d.id=${id} AND s.expires_at>${now}`);
  if(!row)throw fail(404,'Sessão não encontrada.');
  if(row.token_hash===hash)throw fail(409,'Use Sair para encerrar a sessão atual.');
  yield run(sql`DELETE FROM sessions WHERE token_hash=${row.token_hash} AND account_id=${account}`);
  return row.token_hash;
 }
-function* revokeOthers(account,hash){
+function* revokeOthers(account,hash,now){
+ yield* verifySession(account,hash,now);
  const rows=yield all(sql`SELECT token_hash FROM sessions WHERE account_id=${account} AND token_hash<>${hash}`);
  yield run(sql`DELETE FROM sessions WHERE account_id=${account} AND token_hash<>${hash}`);
  return rows.map(r=>r.token_hash);
@@ -81,7 +87,7 @@ function repository(execute){
   list:(account,hash,now)=>execute(list(account,hash,now),true),
   logout:hash=>execute(logout(hash),true),
   revoke:(account,hash,id,now)=>execute(revoke(account,hash,id,now),true),
-  revokeOthers:(account,hash)=>execute(revokeOthers(account,hash),true),
+  revokeOthers:(account,hash,now=Date.now())=>execute(revokeOthers(account,hash,now),true),
   liveSession:(hash,now)=>execute(liveSession(hash,now),false)
  };
 }

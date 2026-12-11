@@ -16,10 +16,12 @@ export async function exerciseAuthRepository(repo){
  assert.equal(sessions.length,1);assert.equal(sessions[0].current,true);assert.ok(!Object.hasOwn(sessions[0],'token_hash'));
  await create({hash:other});
  const device=(await repo.list(id,hash,now)).find(r=>!r.current);
- await assert.rejects(async()=>repo.revoke(randomUUID(),hash,device.id,now),e=>e.status===404);
+ await assert.rejects(async()=>repo.revoke(randomUUID(),hash,device.id,now),e=>e.status===401);
  await assert.rejects(async()=>repo.revoke(id,hash,sessions[0].id,now),e=>e.status===409);
  assert.equal(await repo.revoke(id,hash,device.id,now),other);
  assert.equal(await repo.current(other,'Browser',now),null);
+ await assert.rejects(repo.revokeOthers(id,other,now),{status:401});
+ await assert.rejects(repo.revoke(id,other,sessions[0].id,now),{status:401});
  const attempts=await Promise.allSettled(Array.from({length:21},()=>Promise.resolve().then(()=>create({hash:randomUUID()}))));
  assert.equal(attempts.filter(r=>r.status==='fulfilled').length,19);
  assert.equal((await repo.list(id,hash,now)).length,20);

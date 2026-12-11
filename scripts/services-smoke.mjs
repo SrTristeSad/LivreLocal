@@ -1,3 +1,5 @@
+import {exerciseAdminAccess} from './admin-access-check.mjs';
+import {exerciseAuthLimit} from './auth-limit-check.mjs';
 import {exerciseSealedRepository} from './sealed-repository-check.mjs';
 import {createAsyncDeviceRepository} from '../server/device-repository.mjs';
 import {exerciseDeviceRepository} from './device-repository-check.mjs';
@@ -55,13 +57,14 @@ try{
   assert.equal((await findAccountIdentity(adapter,initial.id))?.moderator===true||(await adapter.all(sql`SELECT account_id FROM moderators`)).length===1,true);
  }
  await exerciseAuthRepository(createAsyncAuthRepository(adapter));
+ await exerciseAdminAccess(adapter);
  await exerciseListingRepository(createAsyncListingRepository(adapter),adapter);
  await exerciseCommunityRepository(createAsyncCommunityRepository(adapter),adapter);
  await exerciseConversationRepository(createAsyncConversationRepository(adapter),adapter);
  await exerciseMessageRepository(createAsyncConversationRepository(adapter),adapter);
  await exerciseDeviceRepository(createAsyncDeviceRepository(adapter),adapter);
  await exerciseSealedRepository(createAsyncDeviceRepository(adapter),adapter);
- redis=await connectRedis(process.env.REDIS_URL);let time=now;
+ redis=await connectRedis(process.env.REDIS_URL);await exerciseAuthLimit(redis);let time=now;
  const p=createRedisPresence(redis,{clock:()=>time,prefix:'ll-test:'+randomUUID()});
  assert.equal(await p.get(a),'offline');assert.equal(await p.update('s1',a,'available'),true);
  await p.update('s2',a,'busy');assert.equal(await p.get(a),'busy');

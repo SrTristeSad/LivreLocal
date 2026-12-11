@@ -23,18 +23,18 @@ async function evidenceFor(kind,provided){
  }
  throw fail(400,'Tipo inválido.');
 }
-export function makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue,repository}){
+export function makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue,repository,admin:withAdmin}){
  let uploads=0;
  return async function privateSafety(req,res,path){
   const admin=path.match(/^\/api\/admin\/private-reports(?:\/([a-f0-9-]{36})(\/evidence)?)?$/);
   if(admin){
    const user=(await requireModerator(req,clock())).id;
-   if(req.method==='GET'&&!admin[1])return json(res,200,{items:await repository.queue(user)});
-   if(req.method==='GET'&&admin[2])return json(res,200,await repository.evidence(admin[1],user));
+   if(req.method==='GET'&&!admin[1])return json(res,200,{items:await withAdmin(req,user,r=>r.queue(user))});
+   if(req.method==='GET'&&admin[2])return json(res,200,await withAdmin(req,user,r=>r.evidence(admin[1],user)));
    if(req.method==='POST'&&admin[1]&&!admin[2]){
     const input=await body(req,1024),now=clock();
     if((await requireModerator(req,now)).id!==user)throw fail(401,'Sessão alterada.');
-    return json(res,200,await repository.review(admin[1],user,input.decision,now));
+    return json(res,200,await withAdmin(req,user,r=>r.review(admin[1],user,input.decision,clock())));
    }
    throw fail(405,'Método não permitido.');
   }
