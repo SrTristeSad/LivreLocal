@@ -1,0 +1,41 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
+import {EventEmitter} from 'node:events';
+import {requestBudget,validateBodyHeaders,readJson,createRequestGate} from '../server/request-budget.mjs';
+const id='11111111-2222-3333-4444-555555555555';
+test('body limits: media, installation, small JSON and bodyless requests',()=>{
+ assert.equal(requestBudget('POST','/api/install'),4096);
+ assert.equal(requestBudget('POST','/api/listings'),3*1024*1024);
+ assert.equal(requestBudget('POST','/api/conversations/'+id+'/sealed/messages'),2100000);
+ assert.equal(requestBudget('POST','/api/conversations/'+id+'/messages/ack'),16384);
+ assert.equal(requestBudget('GET','/api/listings'),0);
+ assert.equal(requestBudget('DELETE','/api/listings/'+id),0);
+ assert.throws(()=>validateBodyHeaders({headers:{'content-length':'4097'}},4096),{status:413});
+ assert.throws(()=>validateBodyHeaders({headers:{'content-length':'1','transfer-encoding':'chunked'}},10),{status:400});
+ assert.throws(()=>validateBodyHeaders({headers:{'transfer-encoding':'chunked'}},0),{status:413});
+ assert.throws(()=>validateBodyHeaders({headers:{'content-encoding':'gzip'}},4096),{status:415});
+ assert.doesNotThrow(()=>validateBodyHeaders({headers:{'content-length':'0'}},0));
+});
+test('streaming JSON is bounded and invalid UTF-8 is rejected',async()=>{
+ const req=(chunks,headers={})=>Object.assign(Readable.from(chunks),{headers:{'content-type':'application/json',...headers}});
+ assert.deepEqual(await readJson(req([Buffer.from('{"a":'),Buffer.from('1}')])),{a:1});
+ await assert.rejects(readJson(req([Buffer.from('12345'),Buffer.from('67890')]),8),{status:413});
+ await assert.rejects(readJson(req([Buffer.from([0x7b,0x22,0x61,0x22,0x3a,0x22,0xff,0x22,0x7d])])),{status:400});
+ await assert.rejects(readJson(req([Buffer.from('[]')])),{status:400});
+ await assert.rejects(readJson(req([Buffer.from('{}')],{'content-type':'text/plain'})),{status:415});
+});
+test('global and media slots survive disconnects until processing ends',()=>{
+ const acquire=createRequestGate({max:2,heavyMax:1}),a=new EventEmitter(),b=new EventEmitter(),c=new EventEmitter();
+ const doneA=acquire(a,true);assert.equal(typeof doneA,'function');
+ assert.equal(acquire(b,true),null);
+ const doneB=acquire(b,false);assert.equal(typeof doneB,'function');
+ assert.equal(acquire(c,false),null);
+ a.emit('close');assert.equal(acquire(c,true),null);
+ doneA();doneA();
+ const doneC=acquire(c,true);assert.equal(typeof doneC,'function');
+ doneC();assert.equal(acquire(new EventEmitter(),true),null);
+ c.emit('finish');c.emit('close');
+ const d=new EventEmitter(),doneD=acquire(d,true);assert.equal(typeof doneD,'function');
+ b.emit('finish');doneB();doneD();d.emit('finish');
+});

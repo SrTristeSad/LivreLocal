@@ -1,5 +1,6 @@
 import {randomUUID,timingSafeEqual,createHash} from 'node:crypto';
 import {passwordHash} from './passwords.mjs';
+import {readJson,closeUnreadRequest} from './request-budget.mjs';
 import {unlinkSync} from 'node:fs';
 import {readOrCreateKey} from './install-key.mjs';
 import {normalizeDisplayName} from './chat-identity.mjs';
@@ -7,14 +8,7 @@ import {readInstallation,createInitialModerator} from './db-repositories.mjs';
 const KEY=/^[a-f0-9]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest();
 const fail=(status,message)=>Object.assign(Error(message),{status});
-function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
-async function body(req){
- if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail(415,'Use JSON.');
- const chunks=[];let size=0;
- for await(const chunk of req){size+=chunk.length;if(size>4096)throw fail(413,'Dados de instalação muito grandes.');chunks.push(chunk);}
- try{const v=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v;}
- catch{throw fail(400,'Dados inválidos.');}
-}
+function json(res,status,data){closeUnreadRequest(res);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
 export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,secureCookies=false,adapter,initialRequired=false}={}){
  if(adapter?.dialect!=='postgres')throw Error('PostgreSQL obrigatório.');
  let digest=null,busy=false,attempts=0,windowUntil=0;
@@ -43,7 +37,7 @@ export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,secureCo
    if(busy||attempts>=8)throw fail(429,'Aguarde e tente novamente.');
    attempts++;busy=true;
    try{
-    const input=await body(req);
+    const input=await readJson(req,4096);
     if(typeof input.key!=='string'||!KEY.test(input.key)||!timingSafeEqual(sha(input.key),digest))throw fail(403,'Chave de instalação incorreta.');
     const email=typeof input.email==='string'?input.email.trim().toLowerCase():'';
     const password=input.password,name=input.name;

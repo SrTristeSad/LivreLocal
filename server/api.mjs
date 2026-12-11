@@ -5,6 +5,7 @@ import {createAsyncPrivateRepository} from './private-repository.mjs';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import {passwordHash,checkPassword} from './passwords.mjs';
 import {withModeratorAccess} from './admin-access.mjs';
+import {readJson as body,closeUnreadRequest} from './request-budget.mjs';
 import {makeDeviceKeys} from './device-keys.mjs';
 import {makeSealedApi} from './sealed-transport.mjs';
 import {createAsyncAuthRepository} from './auth-repository.mjs';
@@ -23,22 +24,9 @@ const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const validPassword = value => typeof value === 'string' && value.length >= 12 && value.length <= 128;
 const fail = (status, message) => Object.assign(new Error(message), {status});
 function json(res, status, data) {
+  closeUnreadRequest(res);
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'});
   res.end(JSON.stringify(data));
-}
-async function body(req, maxBytes=16384) {
-  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw fail(415, 'Use JSON.');
-  let size = 0; const chunks = [];
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > maxBytes) throw fail(413, 'Conteúdo muito grande.');
-    chunks.push(chunk);
-  }
-  try {
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error();
-    return value;
-  } catch { throw fail(400, 'JSON inválido.'); }
 }
 function cookieToken(req) {
   const pairs=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith('ll_session='));

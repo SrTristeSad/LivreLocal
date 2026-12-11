@@ -23,18 +23,22 @@ function postgresScope(client){
   async run(query){const r=await client.query({text:query.postgres,values:query.values,types:parsers});return {changes:r.rowCount??0};}
  };
 }
-export function createPostgresAdapter(url,{max=5}={}){
+export function createPostgresAdapter(url,{max=5,maxPending=64}={}){
  if(typeof url!=='string'||!/^postgres(?:ql)?:\/\//.test(url))throw Error('DATABASE_URL inválida.');
  const pool=new pg.Pool({connectionString:url,max,connectionTimeoutMillis:4000,statement_timeout:15000,idleTimeoutMillis:10000});
  pool.on('error',()=>{});
+ let pending=0;
  async function checkout(action){
-  const client=await pool.connect();
+  if(pending>=maxPending)throw Object.assign(Error('Banco temporariamente ocupado.'),{status:503});
+  pending++;
+  let client;
+  try{client=await pool.connect();}catch(error){pending--;throw error;}
   let destroy=false;
   try{
    await client.query('SET search_path TO livrelocal, pg_catalog');
    return await action(client);
   }catch(error){destroy=true;throw error;}
-  finally{client.release(destroy);}
+  finally{try{client.release(destroy);}finally{pending--;}}
  }
  const adapter={
   dialect:'postgres',

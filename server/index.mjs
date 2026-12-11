@@ -7,6 +7,7 @@ import {createPostgresAdapter,sql} from './db-adapter.mjs';
 import {privateHost,requestPath,securityHeaders} from './http-security.mjs';
 import {createReadiness} from './readiness.mjs';
 import {createAuthLimit} from './auth-limit.mjs';
+import {requestBudget,validateBodyHeaders,createRequestGate,closeUnreadRequest} from './request-budget.mjs';
 import {connectPostgres,preparePostgres} from './postgres.mjs';
 import {readInstallation,sweepExpiredAsync} from './db-repositories.mjs';
 import {createAsyncConversationRepository} from './conversation-repository.mjs';
@@ -28,11 +29,24 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
  const api=makeApi(null,{clock,secureCookies,presence,messageQueue,sealedQueue,adapter,authLimit});
  const installer=makeInstaller({enabled:webSetup,clock,secureCookies,key:installKey,adapter,initialRequired,keyPath:installKeyFile});
  const ready=createReadiness({postgres:async()=> (await adapter.get(sql`SELECT 1 AS ok`))?.ok===1,redis:()=>presence.health()});
+ const acquire=createRequestGate();
  const server=createServer({maxHeaderSize:8192,headersTimeout:10000,requestTimeout:15000,keepAliveTimeout:5000,connectionsCheckingInterval:1000},async(req,res)=>{
   securityHeaders(res);
   if(!privateHost(req)){res.writeHead(421,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Endereço não permitido.');}
   const path=requestPath(req.url);
   if(path===null){res.writeHead(400,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Requisição inválida.');}
+  const limit=requestBudget(req.method,path);
+  try{validateBodyHeaders(req,limit);}catch(error){
+   res.writeHead(error.status||400,{'Content-Type':'application/json; charset=utf-8','Connection':'close'});
+   return res.end(JSON.stringify({error:error.message}));
+  }
+  // Heavy response reads also reserve a large-request slot.
+  const heavy=limit>16384||req.method==='GET'&&(/\/conversations\/[a-f0-9-]{36}\/(?:sealed\/)?messages$/.test(path)||/\/(?:photo|evidence|avatar\/(?:peer|self))$/.test(path));
+  const release=acquire(res,heavy);
+  if(!release){
+   res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Retry-After':'1','Connection':'close'});
+   return res.end(JSON.stringify({error:'Servidor temporariamente ocupado.'}));
+  }
   try{
   if(path==='/api/install')return await installer.handle(req,res);
   if(path!=='/api/health'&&await installer.required()){
@@ -57,7 +71,8 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
    const body=await readFile(new URL('../web/'+assets[path],import.meta.url));
    res.writeHead(200,{'Content-Type':types[path]});res.end(body);
   }catch{res.writeHead(500);res.end('Erro interno');}
-  }catch{if(!res.headersSent&&!res.destroyed){res.writeHead(503,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error:'Serviço temporariamente indisponível.'}));}}
+  }catch{if(!res.headersSent&&!res.destroyed){closeUnreadRequest(res);res.writeHead(503,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error:'Serviço temporariamente indisponível.'}));}}
+  finally{release();}
  });
  server.maxConnections=256;
  server.maxRequestsPerSocket=1000;

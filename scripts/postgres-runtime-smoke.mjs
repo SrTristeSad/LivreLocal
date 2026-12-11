@@ -56,6 +56,21 @@ try{
  await call('/api/install','POST',adminData,null,409);
  const m=await login(adminData.email),a=await register('runtime-a@example.test'),b=await register('runtime-b@example.test');
  assert.equal(m.moderator,true);
+ // Oversized Content-Length is rejected before reading or authenticating.
+ const oversized=await fetch(base+'/api/me/name',{method:'POST',headers:{origin:base,cookie:a.cookie,'content-type':'application/json'},body:JSON.stringify({display_name:'x'.repeat(17000)})});
+ assert.equal(oversized.status,413);
+ // A chunked body must still obey the streaming limit.
+ const chunked=await new Promise((resolve,reject)=>{
+  const req=request(base+'/api/me/name',{method:'POST',headers:{origin:base,cookie:a.cookie,'content-type':'application/json','transfer-encoding':'chunked'}},res=>{
+   res.resume();res.on('end',()=>resolve(res.statusCode));
+  });
+  req.on('error',reject);req.write('{"display_name":"');req.write('x'.repeat(17000));req.end('"}');
+ });
+ assert.equal(chunked,413);
+ const compressed=await fetch(base+'/api/me/name',{method:'POST',headers:{origin:base,cookie:a.cookie,'content-type':'application/json','content-encoding':'gzip'},body:'{}'});
+ assert.equal(compressed.status,415);
+ assert.equal((await call('/api/me','GET',undefined,a.cookie)).account.id,a.id);
+
  await call('/api/me/name','POST',{display_name:'Pessoa B'},b.cookie);
  assert.equal((await call('/api/me','GET',undefined,b.cookie)).account.display_name,'Pessoa B');
  assert.equal((await call('/api/me/sessions','GET',undefined,a.cookie)).items.length,1);

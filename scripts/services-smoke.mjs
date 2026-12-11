@@ -58,6 +58,16 @@ try{
  }
  await exerciseAuthRepository(createAsyncAuthRepository(adapter));
  await exerciseAdminAccess(adapter);
+ // Pool admission must reject immediately rather than accumulating requests.
+ const bounded=createPostgresAdapter(process.env.DATABASE_URL,{max:1,maxPending:1});
+ let entered,release;
+ const started=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+ const held=bounded.transaction(async()=>{entered();await gate;});
+ try{
+  await started;
+  await assert.rejects(bounded.get(sql`SELECT 1`),{status:503});
+ }finally{release();await held;await bounded.close();}
+
  await exerciseListingRepository(createAsyncListingRepository(adapter),adapter);
  await exerciseCommunityRepository(createAsyncCommunityRepository(adapter),adapter);
  await exerciseConversationRepository(createAsyncConversationRepository(adapter),adapter);
