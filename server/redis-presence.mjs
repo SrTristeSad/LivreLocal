@@ -1,5 +1,5 @@
 import Redis from 'ioredis';
-import {PRESENCE_TTL} from './presence.mjs';
+const PRESENCE_TTL=65000;
 const fail=()=>Object.assign(Error('Serviço de presença temporariamente indisponível.'),{status:503});
 export async function connectRedis(url){
  if(!/^rediss?:\/\//.test(url))throw Error('REDIS_URL inválida.');

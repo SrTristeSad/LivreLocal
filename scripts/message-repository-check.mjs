@@ -8,7 +8,7 @@ export async function exerciseMessageRepository(repository,db){
  const a=randomUUID(),b=randomUUID(),c=randomUUID(),id=randomUUID();
  for(const account of [a,b,c])await db.run(sql`INSERT INTO accounts(id,email,password_hash,created_at) VALUES (${account},${account+'@example.test'},'fixture',${now})`);
  await db.run(sql`INSERT INTO conversations(id,sender_id,recipient_id,listing_id,listing_title,sender_label,status,created_at,expires_at) VALUES (${id},${a},${b},'listing','RPG','Pessoa','pending',${now},${now+7*86400000})`);
- const q=createMessageQueue(null,{repository,asyncAccess:true,clock:()=>now});
+ const q=createMessageQueue(null,{repository,clock:()=>now});
  const msg={id:randomUUID(),text:'Olá'};
  await assert.rejects(q.send(id,a,msg),e=>e.status===404);
  await db.run(sql`UPDATE conversations SET status='accepted' WHERE id=${id}`);
@@ -35,6 +35,14 @@ export async function exerciseMessageRepository(repository,db){
  assert.equal((await q.ack(id,b,items.map(x=>x.id))).acknowledged,4);
  assert.equal((await q.inbox(b)).total,0);
  assert.equal((await q.receipts(id,a)).length,4);
+ const reply={id:randomUUID(),text:'Resposta',reply_to:{id:msg.id,direction:'incoming',text:'não deve ser armazenado'}};
+ await q.send(id,b,reply);
+ assert.deepEqual((await q.receive(id,a))[0].reply_to,{id:msg.id,direction:'incoming'});
+ await assert.rejects(q.send(id,b,{...reply,reply_to:{id:msg.id,direction:'outgoing'}}),{status:409});
+ await assert.rejects(q.send(id,b,{id:randomUUID(),text:'x',reply_to:{id:'bad',direction:'incoming'}}),{status:400});
+ await q.ack(id,a,[reply.id]);
+ await assert.rejects(q.send(id,a,{id:randomUUID(),kind:'photo',forwarded:true},photo),{status:400});
+ await assert.rejects(q.send(id,a,{id:randomUUID(),...encodeWav(new Int16Array(8000).buffer),forwarded:true}),{status:400});
  await q.setActivity(id,a,'typing');assert.equal((await q.peerActivity(id,b)).state,'typing');
  now+=6001;assert.equal((await q.peerActivity(id,b)).state,'idle');
  await q.send(id,a,{id:randomUUID(),text:'Expira'});

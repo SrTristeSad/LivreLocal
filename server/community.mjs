@@ -1,6 +1,5 @@
-import {createLegacyCommunityRepository} from './community-repository.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
-export function makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository=createLegacyCommunityRepository(db)}){
+export function makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository}){
  return async function community(req,res,path){
   const method=req.method,now=clock();
   if(path==='/api/community/posts'){

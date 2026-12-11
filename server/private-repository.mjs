@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {sql} from './db-adapter.mjs';
-import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
+import {get,all,run,asyncExecutor} from './repository-program.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function* participant(id,user,now){
  const row=yield get(sql`SELECT * FROM conversations WHERE id=${id} AND expires_at>${now} AND (sender_id=${user} OR recipient_id=${user})`);
@@ -33,7 +33,7 @@ function* report(id,user,input,evidence,now){
  if(daily.n>=5)throw fail(429,'Limite diário de denúncias privadas atingido.');
  const pending=yield get(sql`SELECT count(*) AS n FROM private_reports WHERE reporter_id=${user} AND status='pending'`);
  if(pending.n>=20)throw fail(429,'Limite de denúncias pendentes atingido.');
- const capacity=yield get({sqlite:'SELECT count(*) AS n,coalesce(sum(length(CAST(evidence AS BLOB))),0) AS bytes FROM private_reports',postgres:'SELECT count(*) AS n,coalesce(sum(octet_length(evidence)),0) AS bytes FROM private_reports',values:[]});
+ const capacity=yield get({postgres:'SELECT count(*) AS n,coalesce(sum(octet_length(evidence)),0) AS bytes FROM private_reports',values:[]});
  if(capacity.n>=10000||capacity.bytes+Buffer.byteLength(evidence||'')>128*1024*1024)throw fail(503,'Fila de denúncias temporariamente indisponível.');
  const key=randomUUID();
  yield run(sql`INSERT INTO private_reports(id,conversation_id,message_id,reporter_id,target_id,reason,detail,kind,evidence,created_at) VALUES (${key},${id},${input.message_id},${user},${peer},${input.reason},${(input.detail??'').trim()},${input.kind},${evidence},${now})`);
@@ -59,5 +59,4 @@ function repository(execute){return {
  block:(...a)=>execute(block(...a),true),report:(...a)=>execute(report(...a),true),queue:(...a)=>execute(queue(...a)),
  evidence:(...a)=>execute(evidence(...a)),review:(...a)=>execute(review(...a),true)
 };}
-export function createLegacyPrivateRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncPrivateRepository(db){return repository(asyncExecutor(db));}

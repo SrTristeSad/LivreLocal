@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import {randomUUID,webcrypto} from 'node:crypto';
 import {mkdtempSync,readFileSync,existsSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -47,8 +48,17 @@ try{
  await call('/api/me/name','POST',{display_name:'Pessoa B'},b.cookie);
  assert.equal((await call('/api/me','GET',undefined,b.cookie)).account.display_name,'Pessoa B');
  assert.equal((await call('/api/me/sessions','GET',undefined,a.cookie)).items.length,1);
- const ad=await call('/api/listings','POST',{category:'amizades',title:'Runtime',description:'Teste',state:'BA',city:'Salvador',hours:24},b.cookie,201);
+ const adData={category:'amizades',title:'Runtime',description:'Teste',state:'BA',city:'Salvador',hours:24};
+ await call('/api/listings','POST',{...adData,photo:'invalid!'},b.cookie,400);
+ const photo=(await sharp({create:{width:32,height:32,channels:3,background:'#fff'}}).jpeg().toBuffer()).toString('base64');
+ const ad=await call('/api/listings','POST',{...adData,photo},b.cookie,201);
+ assert.equal(ad.has_photo,true);
+ const photoURL=base+'/api/listings/'+ad.id+'/photo';
+ assert.equal((await fetch(photoURL)).status,404);
+ const owned=await fetch(photoURL,{headers:{cookie:b.cookie}});
+ assert.equal(owned.status,200);assert.equal(owned.headers.get('content-type'),'image/jpeg');await owned.arrayBuffer();
  await call('/api/admin/listings/'+ad.id,'POST',{decision:'approved'},m.cookie);
+ const publicPhoto=await fetch(photoURL);assert.equal(publicPhoto.status,200);await publicPhoto.arrayBuffer();
  await call('/api/me/presence','POST',{state:'busy'},b.cookie);
  assert.equal((await call('/api/listings?category=amizades','GET',undefined,a.cookie)).items.find(x=>x.id===ad.id).presence,'busy');
  await call('/api/conversations','POST',{listing_id:ad.id},a.cookie,409);
@@ -88,6 +98,7 @@ try{
  await call(route+'/messages','GET',undefined,a.cookie,404);
  await call(route+'/sealed/messages','GET',undefined,a.cookie,404);
  await call('/api/listings/'+ad.id,'DELETE',undefined,b.cookie);
+ assert.equal((await fetch(photoURL)).status,404);
  assert.equal((await db.get(sql`SELECT count(*) AS n FROM private_reports WHERE id=${r.id}`)).n,1);
  assert.equal((await db.get(sql`SELECT count(*) AS n FROM accounts WHERE id=${a.id}`)).n,1);
  await stop();await start();

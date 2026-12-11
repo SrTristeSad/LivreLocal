@@ -1,6 +1,5 @@
 import {randomBytes,createPublicKey,createHash,verify} from 'node:crypto';
 import {keyTranscript,fingerprintTranscript,publicPart} from '../web/key-protocol.js';
-import {createLegacyDeviceRepository} from './device-repository.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function decode(value,size){
  if(typeof value!=='string'||! /^[A-Za-z0-9_-]+$/.test(value)||value.length!==Math.ceil(size*4/3))throw fail(400,'Codificação inválida.');
@@ -15,7 +14,7 @@ function checkedKey(value){
  const jwk=publicPart(value);
  try{return {jwk,key:createPublicKey({key:jwk,format:'jwk'})};}catch{throw fail(400,'Ponto de curva inválido.');}
 }
-export function makeDeviceKeys(db,{clock,requireAccount,sessionHash,body,json,repository=createLegacyDeviceRepository(db)}){
+export function makeDeviceKeys(db,{clock,requireAccount,sessionHash,body,json,repository}){
  return async function deviceKeys(req,res,path){
   const now=clock(),user=(await requireAccount(req,now)).id,hash=sessionHash(req);
   const current=await repository.session(hash,user,now);

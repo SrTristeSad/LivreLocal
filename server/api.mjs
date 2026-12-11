@@ -4,17 +4,16 @@ import {createAsyncDeviceRepository} from './device-repository.mjs';
 import {createAsyncPrivateRepository} from './private-repository.mjs';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import {createPresence} from './presence.mjs';
 import {makeDeviceKeys} from './device-keys.mjs';
-import {createSealedTransport,makeSealedApi} from './sealed-transport.mjs';
-import {createLegacyAuthRepository,createAsyncAuthRepository} from './auth-repository.mjs';
+import {makeSealedApi} from './sealed-transport.mjs';
+import {createAsyncAuthRepository} from './auth-repository.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {makeCommunity} from './community.mjs';
 import {makeConversations} from './conversations.mjs';
 import {makePrivateSafety} from './private-safety.mjs';
 
-import {createMessageQueue,makeMessages} from './messages.mjs';
-import {createLegacyListingRepository,createAsyncListingRepository} from './listing-repository.mjs';
+import {makeMessages} from './messages.mjs';
+import {createAsyncListingRepository} from './listing-repository.mjs';
 const derive = promisify(scrypt);
 const categories = new Set(['amizades', 'companhia', 'hobbies']);
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -52,9 +51,9 @@ async function checkPassword(password, hash) {
 function cookieToken(req) {
   return (req.headers.cookie || '').match(/(?:^|;\s*)ll_session=([a-f0-9]{64})(?:;|$)/)?.[1];
 }
-export function makeApi(db, {clock=Date.now, secureCookies=false,presence=createPresence({clock}),messageQueue=createMessageQueue(db,{clock}),sealedQueue=createSealedTransport(db,{clock}),adapter}={}) {
-  const authRepository=adapter?createAsyncAuthRepository(adapter):createLegacyAuthRepository(db);
-  const listings=adapter?createAsyncListingRepository(adapter):createLegacyListingRepository(db);
+export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messageQueue,sealedQueue,adapter}={}) {
+  const authRepository=createAsyncAuthRepository(adapter);
+  const listings=createAsyncListingRepository(adapter);
   const buckets = new Map();
   let activeAuth = 0;
   let activeUploads = 0;
@@ -91,12 +90,12 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence=create
     if(old)try{await presence.remove(old,oldAccount);}catch{/* TTL bounds stale presence. */}
     setCookie(res,token,7*86400);
   }
-  const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository:adapter?createAsyncCommunityRepository(adapter):undefined});
-  const conversations=makeConversations(db,{clock,presence,requireAccount,body,json,repository:adapter?createAsyncConversationRepository(adapter):undefined});
+  const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository:createAsyncCommunityRepository(adapter)});
+  const conversations=makeConversations(db,{clock,presence,requireAccount,body,json,repository:createAsyncConversationRepository(adapter)});
   const messages=makeMessages(messageQueue,{clock,requireAccount,body,json});
-  const sealed=makeSealedApi(db,sealedQueue,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json,repository:adapter?createAsyncDeviceRepository(adapter):undefined});
-  const deviceKeys=makeDeviceKeys(db,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json,repository:adapter?createAsyncDeviceRepository(adapter):undefined});
-  const privateSafety=makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue:messageQueue,repository:adapter?createAsyncPrivateRepository(adapter):undefined});
+  const sealed=makeSealedApi(db,sealedQueue,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json,repository:createAsyncDeviceRepository(adapter)});
+  const deviceKeys=makeDeviceKeys(db,{clock,requireAccount,sessionHash:req=>sha(cookieToken(req)),body,json,repository:createAsyncDeviceRepository(adapter)});
+  const privateSafety=makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue:messageQueue,repository:createAsyncPrivateRepository(adapter)});
   return async function api(req,res,path) {
     const method=req.method; const now=clock();
     if (!['GET','POST','DELETE'].includes(method)) return json(res,405,{error:'Método não permitido.'});

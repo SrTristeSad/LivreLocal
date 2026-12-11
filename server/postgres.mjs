@@ -8,8 +8,7 @@ export async function connectPostgres(url){
  try{await client.connect();return client;}
  catch{await client.end().catch(()=>{});throw Error('Não foi possível conectar ao PostgreSQL.');}
 }
-export const identifier=name=>{if(!/^[a-z_][a-z0-9_]*$/.test(name))throw Error('Identificador de banco inválido.');return '"'+name+'"';};
-export async function transaction(client,action){
+async function transaction(client,action){
  await client.query('BEGIN');
  try{
   await client.query('SELECT pg_advisory_xact_lock(17381922)');
@@ -20,7 +19,7 @@ export async function transaction(client,action){
   return result;
  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
 }
-export async function schema(client){
+async function schema(client){
  await client.query(await readFile(new URL('./postgres-schema.sql',import.meta.url),'utf8'));
 }
 export async function preparePostgres(client){await transaction(client,()=>schema(client));}

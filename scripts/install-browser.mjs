@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium} from 'playwright';
-import {makeServer} from '../test-support/index.mjs';
-const key=randomBytes(32).toString('hex'),server=makeServer({webSetup:true,installKey:key});
+import {makePostgresServer} from '../server/index.mjs';
+if(process.env.LL_TEST_DISPOSABLE_POSTGRES!=='1'||new URL(process.env.DATABASE_URL).pathname!=='/livrelocal_browser_install_test')throw Error('Banco de teste descartável obrigatório.');
+const key=randomBytes(32).toString('hex'),server=await makePostgresServer({databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,webSetup:true,installKey:key});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
 let browser;

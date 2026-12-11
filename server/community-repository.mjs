@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {sql} from './db-adapter.mjs';
-import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
+import {get,all,run,asyncExecutor} from './repository-program.mjs';
 import {reportReasons} from './listing-repository.mjs';
 const DAY=86400000;
 const fail=(status,message)=>Object.assign(Error(message),{status});
@@ -114,5 +114,4 @@ function repository(execute){return {
  remove:(...a)=>execute(remove(...a),true),
  interact:(...a)=>execute(interact(...a),true)
 };}
-export function createLegacyCommunityRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncCommunityRepository(db){return repository(asyncExecutor(db));}

@@ -1,6 +1,5 @@
-import {createLegacyConversationRepository} from './conversation-repository.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
-export function makeConversations(db,{clock,presence,requireAccount,body,json,repository=createLegacyConversationRepository(db)}){
+export function makeConversations(db,{clock,presence,requireAccount,body,json,repository}){
  return async function conversations(req,res,path){
   const now=clock(),method=req.method,user=(await requireAccount(req,now)).id;
   if(path==='/api/conversations'&&method==='GET')return json(res,200,{items:await repository.list(user,now)});

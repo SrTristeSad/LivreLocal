@@ -12,7 +12,7 @@ Com o serviço iniciado, consulte a chave de instalação com `bash gerenciar.sh
 ssh -N -L 3080:127.0.0.1:3080 USUARIO@IP_DA_VPS
 ```
 
-Abra http://127.0.0.1:3080/install no navegador. Informe a chave, nome, e-mail e senha do administrador. O instalador é bloqueado após a criação da primeira conta administrativa. Se há dados anteriores, importe-os antes de iniciar e não apague os arquivos antigos.
+Abra http://127.0.0.1:3080/install no navegador. Informe a chave, nome, e-mail e senha do administrador. O instalador é bloqueado após a criação da primeira conta administrativa. Se há dados de uma versão antiga, faça backup e conclua a migração com a ferramenta offline da revisão anterior, antes de atualizar. Não apague os arquivos antigos.
 
 Gerenciamento: `bash gerenciar.sh status`, `bash gerenciar.sh moderador grant UUID_DA_CONTA` e `bash gerenciar.sh moderador revoke UUID_DA_CONTA`. Inicie, pare e reinicie pelo painel Node.js.
 

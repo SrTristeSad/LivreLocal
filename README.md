@@ -10,6 +10,6 @@ Consulte [o manual de instalação](docs/INSTALACAO.md) e [PostgreSQL + Redis](d
 
 ## Desenvolvimento
 
-`npm install`, `npm test` e `npm run test:browser` executam testes locais de regressão com fixtures isoladas. O CI verifica também integração PostgreSQL/Redis e navegação Chromium no servidor principal.
+`npm install` e `npm test` executam testes unitários independentes de banco. O CI executa os testes de integração dos repositórios, instalação nativa, instalação no navegador e navegação Chromium com PostgreSQL e Redis descartáveis. Não execute integração contra dados reais.
 
 Contas, anúncios, fotos, moderação, mural, sessões e permissões persistem no PostgreSQL. Mensagens temporárias ficam em RAM; o histórico local está no dispositivo. O canal cifrado é experimental, não auditado. Categorias restritas permanecem desativadas. Não utilize dados reais neste alfa.

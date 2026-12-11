@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {sql} from './db-adapter.mjs';
-import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
+import {get,all,run,asyncExecutor} from './repository-program.mjs';
 export const reportReasons=Object.freeze(['spam','harassment','impersonation','minor','nonconsensual','other']);
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function* isBlocked(a,b){
@@ -118,5 +118,4 @@ function repository(execute){
   reviewReport:(...args)=>execute(reviewReport(...args),true)
  };
 }
-export function createLegacyListingRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncListingRepository(db){return repository(asyncExecutor(db));}

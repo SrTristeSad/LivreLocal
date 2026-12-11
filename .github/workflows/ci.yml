@@ -13,14 +13,6 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node --check web/app.js && node --check web/chat-storage.js && node --check web/stickers.js && node --check web/voice.js && node --check web/voice-worklet.js && node --check web/device-keys.js && node --check web/key-protocol.js && node --check web/message-crypto.js && node --check web/peer-trust.js && node --check web/sealed-storage.js && node --check web/sealed-content.js && node --check web/install.js
       - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: browser-diagnostics
-          path: browser-artifacts/
-          if-no-files-found: ignore
   native-smoke:
     runs-on: ubuntu-24.04
     services:
@@ -146,6 +138,10 @@ jobs:
       - run: node scripts/postgres-runtime-smoke.mjs
       - run: npx playwright install --with-deps chromium
       - run: node scripts/browser-smoke.mjs
+      - run: node --input-type=module -e "import pg from 'pg';const c=new pg.Client({connectionString:process.env.DATABASE_URL});await c.connect();try{await c.query('CREATE DATABASE livrelocal_browser_install_test')}finally{await c.end()}"
+      - run: node scripts/install-browser.mjs
+        env:
+          DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_browser_install_test
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

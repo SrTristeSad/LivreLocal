@@ -1,5 +1,4 @@
 import {createPublicKey,verify,createHash} from 'node:crypto';
-import {createLegacyDeviceRepository} from './device-repository.mjs';
 const VERSION='livrelocal-envelope-experimental-v1',DAY=86400000,MAX_CIPHERTEXT=1500016,MAX_BATCH=2100000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const fail=(status,message)=>Object.assign(Error(message),{status});
@@ -10,17 +9,12 @@ function decode(value,min,max=min){
  return raw;
 }
 function header(e){return JSON.stringify([VERSION,e.conversation,e.id,e.sender,e.recipient,e.sender_fingerprint,e.recipient_fingerprint,e.salt,e.iv]);}
-export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxBytes=8*1024*1024,repository=createLegacyDeviceRepository(db),asyncAccess=false}={}){
+export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxBytes=8*1024*1024,repository}={}){
  const records=new Map();
- // Preserve synchronous callers while serializing async operations to protect
+ // Serialize operations to protect
  // the RAM queue's limits and idempotency during PostgreSQL calls.
  let tail=Promise.resolve(),waiting=0;
  function execute(program){
-  if(!asyncAccess){
-   let step=program.next();
-   while(!step.done)step=program.next(step.value());
-   return step.value;
-  }
   if(waiting>=128)return Promise.reject(fail(503,'Fila cifrada temporariamente indisponível.'));
   waiting++;
   const job=tail.then(async()=>{
@@ -122,7 +116,7 @@ export function createSealedTransport(db,{clock=Date.now,maxRecords=1000,maxByte
  }
  return {state:(...a)=>execute(state(...a)),consent:(...a)=>execute(consent(...a)),revoke:(...a)=>execute(revoke(...a)),send:(...a)=>execute(send(...a)),receive:(...a)=>execute(receive(...a)),ack:(...a)=>execute(ack(...a)),receipts:(...a)=>execute(receipts(...a)),inbox:(...a)=>execute(inbox(...a)),sweep:(...a)=>execute(sweep(...a))};
 }
-export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,json,repository=createLegacyDeviceRepository(db)}){
+export function makeSealedApi(db,queue,{clock,requireAccount,sessionHash,body,json,repository}){
  let activeUploads=0;
  return async(req,res,path)=>{
   if(path==='/api/conversations/sealed-inbox'){

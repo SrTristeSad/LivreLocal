@@ -3,7 +3,7 @@ import pg from 'pg';
 // never identifiers or SQL fragments. No heuristic SQL rewriting.
 export function sql(strings,...values){
  if(!Array.isArray(strings)||!Object.hasOwn(strings,'raw'))throw TypeError('Use sql como template literal.');
- return {sqlite:strings.join('?'),postgres:strings.reduce((s,p,i)=>s+(i?'$'+i:'')+p,''),values};
+ return {postgres:strings.reduce((s,p,i)=>s+(i?'$'+i:'')+p,''),values};
 }
 function safeInteger(value){
  const number=Number(value);
@@ -49,35 +49,4 @@ export function createPostgresAdapter(url,{max=5}={}){
   close:()=>pool.end()
  };
  return adapter;
-}
-function sqliteScope(db){
- return {
-  async all(query){return db.prepare(query.sqlite).all(...query.values);},
-  async get(query){return db.prepare(query.sqlite).get(...query.values);},
-  async run(query){return {changes:Number(db.prepare(query.sqlite).run(...query.values).changes)};}
- };
-}
-// Only use on a connection exclusively owned by this adapter. Do not share a
-// live legacy synchronous handle with asynchronous transactions.
-export function createSQLiteAdapter(db){
- let tail=Promise.resolve(),closed=false;
- const scope=sqliteScope(db);
- function enqueue(action){
-  if(closed)return Promise.reject(Error('Banco fechado.'));
-  const job=tail.then(action);
-  tail=job.catch(()=>{});
-  return job;
- }
- return {
-  dialect:'sqlite',
-  all:q=>enqueue(()=>scope.all(q)),
-  get:q=>enqueue(()=>scope.get(q)),
-  run:q=>enqueue(()=>scope.run(q)),
-  transaction:action=>enqueue(async()=>{
-   db.exec('BEGIN IMMEDIATE');
-   try{const result=await action(scope);db.exec('COMMIT');return result;}
-   catch(e){db.exec('ROLLBACK');throw e;}
-  }),
-  close:async()=>{if(closed)return;closed=true;await tail;db.close();}
- };
 }

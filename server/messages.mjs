@@ -1,5 +1,4 @@
 import {randomBytes,createCipheriv,createDecipheriv,createHash} from 'node:crypto';
-import {createLegacyConversationRepository} from './conversation-repository.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {validateVoice} from './voice.mjs';
 import {stickers} from '../web/stickers.js';
@@ -10,17 +9,11 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const digest=text=>createHash('sha256').update(text).digest('hex');
 
 // Volatile queue. The server can decrypt it; this is NOT end-to-end encryption.
-export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=24*1024*1024,repository=createLegacyConversationRepository(db),asyncAccess=false}={}){
+export function createMessageQueue(db,{clock=Date.now,maxRecords=5000,maxBytes=24*1024*1024,repository}={}){
  // Queue contents stay process-local. The async driver serializes state changes
  // while permission queries run; it does not persist content in PostgreSQL.
  let tail=Promise.resolve(),waiting=0;
- function sync(program){
-  let step=program.next();
-  while(!step.done)step=program.next(step.value());
-  return step.value;
- }
  function execute(program){
-  if(!asyncAccess)return sync(program);
   if(waiting>=256)return Promise.reject(fail(503,'Fila temporariamente indisponível.'));
   waiting++;
   const job=tail.then(async()=>{

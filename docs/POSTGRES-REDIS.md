@@ -19,11 +19,11 @@ Codifique caracteres especiais de senha na URL. Nunca publique credenciais. O co
 
 O esquema é criado ao iniciar. A chave de instalação pendente é mantida em data/postgres.install-key (ou LL_INSTALL_KEY_PATH), fora da área pública. A API não retorna essa chave. Depois de concluir o assistente /install, a reinstalação é bloqueada.
 
-## Dados de instalações antigas
+## Atualizações de instalações antigas
 
-Nenhum arquivo existente é apagado automaticamente. A ferramenta offline `npm run postgres:import -- CAMINHO_DO_BANCO_ANTIGO` está isolada em tools/ e não é carregada pelo servidor. Faça backup, pare o servidor antigo e use um destino vazio. Verifique a importação antes de iniciar o novo servidor. A ferramenta só lê a origem; não é uma rota HTTP.
+Esta versão não inclui o mecanismo de banco anterior nem ferramentas de importação. Os dados antigos não são apagados automaticamente. Caso precise migrar uma instalação antiga, utilize a ferramenta offline da revisão anterior, em ambiente separado e com backup, antes de atualizar o servidor.
 
-Os testes históricos em test-support/ continuam isolados para regressão e não são carregados pelo servidor. O CI também testa o servidor completo e o Chromium com PostgreSQL e Redis reais. Os serviços descartáveis do CI não são requisito de instalação na VPS.
+Os testes de banco e navegador usam PostgreSQL e Redis reais em bases descartáveis. Nunca execute testes de integração contra a base de produção.
 
 ## Limites atuais
 

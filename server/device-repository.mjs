@@ -1,5 +1,5 @@
 import {sql} from './db-adapter.mjs';
-import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
+import {get,all,run,asyncExecutor} from './repository-program.mjs';
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function* session(hash,account,now){
  const row=yield get(sql`SELECT d.id,s.expires_at FROM session_devices d JOIN sessions s ON s.token_hash=d.token_hash WHERE s.token_hash=${hash} AND s.account_id=${account} AND s.expires_at>${now}`);
@@ -93,7 +93,6 @@ function* activePairs(pairs,now){
   const conditions=" AND ((c.sender_id=s1.account_id AND c.recipient_id=s2.account_id) OR (c.recipient_id=s1.account_id AND c.sender_id=s2.account_id)) AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner_id=s1.account_id AND b.target_id=s2.account_id) OR (b.owner_id=s2.account_id AND b.target_id=s1.account_id))";
   const columns="SELECT q.conversation,q.sender,q.recipient FROM ";
   const rows=yield all({
-   sqlite:columns+"(SELECT json_extract(value,'$.conversation') AS conversation,json_extract(value,'$.sender') AS sender,json_extract(value,'$.recipient') AS recipient FROM json_each(?)) q"+joins+" WHERE c.status='accepted' AND c.expires_at>? AND s1.expires_at>? AND s2.expires_at>?"+conditions,
    postgres:columns+"jsonb_to_recordset($1::jsonb) AS q(conversation text,sender text,recipient text)"+joins+" WHERE c.status='accepted' AND c.expires_at>$2 AND s1.expires_at>$3 AND s2.expires_at>$4"+conditions,
    values
   });
@@ -114,5 +113,4 @@ function repository(execute){return {
  reserve:(...a)=>execute(reserve(...a),true),
  activePairs:(...a)=>execute(activePairs(...a))
 };}
-export function createLegacyDeviceRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncDeviceRepository(db){return repository(asyncExecutor(db));}

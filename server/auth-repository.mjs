@@ -4,7 +4,7 @@ import {deviceLabel} from './session-devices.mjs';
 import {normalizeDisplayName} from './chat-identity.mjs';
 const DAY=86400000,FIVE_MINUTES=300000;
 const fail=(status,message)=>Object.assign(Error(message),{status});
-import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
+import {get,all,run,asyncExecutor} from './repository-program.mjs';
 function* lookup(email){
  return yield get(sql`SELECT id,email,password_hash,created_at FROM accounts WHERE email=${email}`);
 }
@@ -85,5 +85,4 @@ function repository(execute){
   liveSession:(hash,now)=>execute(liveSession(hash,now),false)
  };
 }
-export function createLegacyAuthRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncAuthRepository(adapter){return repository(asyncExecutor(adapter));}

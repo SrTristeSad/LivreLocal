@@ -20,8 +20,8 @@ const types = {'/':'text/html; charset=utf-8','/install':'text/html; charset=utf
 // Internal HTTP server: no alternate database or presence backend.
 function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,initialRequired,installKeyFile}){
  if(adapter?.dialect!=='postgres'||!presence)throw Error('PostgreSQL e Redis obrigatórios.');
- const messageQueue=createMessageQueue(null,{clock,repository:createAsyncConversationRepository(adapter),asyncAccess:true});
- const sealedQueue=createSealedTransport(null,{clock,repository:createAsyncDeviceRepository(adapter),asyncAccess:true});
+ const messageQueue=createMessageQueue(null,{clock,repository:createAsyncConversationRepository(adapter)});
+ const sealedQueue=createSealedTransport(null,{clock,repository:createAsyncDeviceRepository(adapter)});
  const api=makeApi(null,{clock,secureCookies,presence,messageQueue,sealedQueue,adapter});
  const installer=makeInstaller({enabled:webSetup,clock,secureCookies,key:installKey,adapter,initialRequired,keyPath:installKeyFile});
  const server=createServer(async(req,res)=>{

@@ -1,5 +1,4 @@
-import {createLegacyPrivateRepository} from './private-repository.mjs';
-import {reportReasons} from './safety.mjs';
+import {reportReasons} from './listing-repository.mjs';
 import {normalizePhoto} from './photos.mjs';
 import {validateVoice} from './voice.mjs';
 import {stickers} from '../web/stickers.js';
@@ -24,7 +23,7 @@ async function evidenceFor(kind,provided){
  }
  throw fail(400,'Tipo inválido.');
 }
-export function makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue,repository=createLegacyPrivateRepository(db)}){
+export function makePrivateSafety(db,{clock,requireAccount,requireModerator,body,json,queue,repository}){
  let uploads=0;
  return async function privateSafety(req,res,path){
   const admin=path.match(/^\/api\/admin\/private-reports(?:\/([a-f0-9-]{36})(\/evidence)?)?$/);

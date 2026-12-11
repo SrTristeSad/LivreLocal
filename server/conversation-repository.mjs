@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {sql} from './db-adapter.mjs';
-import {get,all,run,legacyExecutor,asyncExecutor} from './repository-program.mjs';
+import {get,all,run,asyncExecutor} from './repository-program.mjs';
 const DAY=86400000;
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function* participant(id,user,now){
@@ -106,7 +106,6 @@ function* activeMany(ids,now){
   const common=" AND c.status='accepted' AND c.expires_at>";
   const suffix=" AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner_id=c.sender_id AND b.target_id=c.recipient_id) OR (b.owner_id=c.recipient_id AND b.target_id=c.sender_id))";
   const rows=yield all({
-   sqlite:"SELECT c.id FROM conversations c WHERE c.id IN (SELECT value FROM json_each(?))"+common+"?"+suffix,
    postgres:"SELECT c.id FROM conversations c WHERE c.id IN (SELECT jsonb_array_elements_text($1::jsonb))"+common+"$2"+suffix,
    values
   });
@@ -126,5 +125,4 @@ function repository(execute){return {
  active:(...a)=>execute(active(...a),true),
  activeMany:(...a)=>execute(activeMany(...a))
 };}
-export function createLegacyConversationRepository(db){return repository(legacyExecutor(db));}
 export function createAsyncConversationRepository(db){return repository(asyncExecutor(db));}
