@@ -1,19 +1,12 @@
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto';
 import {promisify} from 'node:util';
-import {readFileSync,writeFileSync,chmodSync,unlinkSync} from 'node:fs';
+import {unlinkSync} from 'node:fs';
+import {readOrCreateKey} from './install-key.mjs';
 import {normalizeDisplayName} from './chat-identity.mjs';
 import {readInstallation,createInitialModerator} from './db-repositories.mjs';
 const derive=promisify(scrypt),KEY=/^[a-f0-9]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest();
 const fail=(status,message)=>Object.assign(Error(message),{status});
-export function readOrCreateKey(path){
- try{writeFileSync(path,randomBytes(32).toString('hex')+'\n',{flag:'wx',mode:0o600});}
- catch(error){if(error.code!=='EEXIST')throw error;}
- chmodSync(path,0o600);
- const key=readFileSync(path,'utf8').trim();
- if(!KEY.test(key))throw Error('Chave de instalação inválida. Revise o arquivo privado de instalação.');
- return key;
-}
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
 async function body(req){
  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail(415,'Use JSON.');

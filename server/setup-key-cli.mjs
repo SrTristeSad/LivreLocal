@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readInstallKey} from './install-key.mjs';
 import {createPostgresAdapter} from './db-adapter.mjs';
 import {readInstallation} from './db-repositories.mjs';
 import {requireServices,postgresKeyPath} from './runtime-config.mjs';
@@ -8,8 +8,7 @@ try{
  adapter=createPostgresAdapter(process.env.DATABASE_URL);
  if(!(await readInstallation(adapter)).required)console.log('Instalação já concluída. Nenhuma chave disponível.');
  else{
-  const key=readFileSync(postgresKeyPath(),'utf8').trim();
-  if(!/^[a-f0-9]{64}$/.test(key))throw Error('Chave inválida.');
+  const key=readInstallKey(postgresKeyPath());
   console.log(key);
  }
 }catch{console.error('Chave indisponível. Confira a configuração e inicie o LivreLocal primeiro.');process.exitCode=1;}

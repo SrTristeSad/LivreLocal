@@ -52,5 +52,5 @@ export function createRedisPresence(client,{clock=Date.now,ttl=PRESENCE_TTL,pref
   if(account)await update(session,account,'offline');
  }
  async function get(account){return await evaluate(READ,account,clock());}
- return {update,remove,get,sweep(){},close(){client.disconnect();}};
+ return {update,remove,get,health:async()=>await client.ping()==='PONG',sweep(){},close(){client.disconnect();}};
 }

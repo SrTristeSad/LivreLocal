@@ -17,3 +17,7 @@ Abra http://127.0.0.1:3080/install no navegador. Informe a chave, nome, e-mail e
 Gerenciamento: `bash gerenciar.sh status`, `bash gerenciar.sh moderador grant UUID_DA_CONTA` e `bash gerenciar.sh moderador revoke UUID_DA_CONTA`. Inicie, pare e reinicie pelo painel Node.js.
 
 O ambiente ainda é um alfa privado. Não exponha publicamente sem concluir os controles de segurança, HTTPS e requisitos legais.
+
+## Proteções do ambiente privado
+
+O servidor aceita apenas escuta e cabeçalhos Host de loopback (127.0.0.1, localhost ou ::1). O túnel SSH continua funcionando mesmo com portas locais diferentes. Não aponte um domínio público diretamente para este alfa. O acesso por domínio e HTTPS exige uma configuração explícita de origem confiável em uma etapa futura. O endpoint /api/health consulta os dois serviços e retorna HTTP 503 quando a verificação falha ou excede o tempo limite. Os resultados são reutilizados por até um segundo. A chave de instalação deve ser um arquivo regular, privado, sem links simbólicos ou físicos; em Linux deve pertencer ao usuário do processo e ter permissões sem acesso a grupo/outros (600 recomendado). Se a chave antiga tiver permissões incorretas, corrija-as pelo terminal autorizado, sem compartilhar seu conteúdo.

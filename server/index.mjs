@@ -3,7 +3,9 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
-import {createPostgresAdapter} from './db-adapter.mjs';
+import {createPostgresAdapter,sql} from './db-adapter.mjs';
+import {privateHost,requestPath,securityHeaders} from './http-security.mjs';
+import {createReadiness} from './readiness.mjs';
 import {connectPostgres,preparePostgres} from './postgres.mjs';
 import {readInstallation,sweepExpiredAsync} from './db-repositories.mjs';
 import {createAsyncConversationRepository} from './conversation-repository.mjs';
@@ -24,12 +26,12 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
  const sealedQueue=createSealedTransport(null,{clock,repository:createAsyncDeviceRepository(adapter)});
  const api=makeApi(null,{clock,secureCookies,presence,messageQueue,sealedQueue,adapter});
  const installer=makeInstaller({enabled:webSetup,clock,secureCookies,key:installKey,adapter,initialRequired,keyPath:installKeyFile});
- const server=createServer(async(req,res)=>{
-  res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
-  res.setHeader('Cache-Control','no-store');
-  const path=(req.url||'/').split('?')[0];
+ const ready=createReadiness({postgres:async()=> (await adapter.get(sql`SELECT 1 AS ok`))?.ok===1,redis:()=>presence.health()});
+ const server=createServer({maxHeaderSize:8192,headersTimeout:10000,requestTimeout:15000,keepAliveTimeout:5000,connectionsCheckingInterval:1000},async(req,res)=>{
+  securityHeaders(res);
+  if(!privateHost(req)){res.writeHead(421,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Endereço não permitido.');}
+  const path=requestPath(req.url);
+  if(path===null){res.writeHead(400,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Requisição inválida.');}
   try{
   if(path==='/api/install')return await installer.handle(req,res);
   if(path!=='/api/health'&&await installer.required()){
@@ -40,9 +42,14 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
   }
   if(path.startsWith('/api/')&&!['/api/health','/api/categories'].includes(path))return await api(req,res,path);
   if(req.method!=='GET'){res.writeHead(405,{Allow:'GET'});return res.end();}
-  if(path==='/api/health'||path==='/api/categories'){
+  if(path==='/api/health'){
+   const healthy=await ready();
+   res.writeHead(healthy?200:503,{'Content-Type':'application/json; charset=utf-8'});
+   return res.end(JSON.stringify(healthy?{status:'ok',mode:'prototype',database:'postgres',redis:true}:{status:'unavailable'}));
+  }
+  if(path==='/api/categories'){
    res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
-   return res.end(JSON.stringify(path==='/api/health'?{status:'ok',mode:'prototype',database:'postgres',redis:true}:categories));
+   return res.end(JSON.stringify(categories));
   }
   if(!Object.hasOwn(assets,path)){res.writeHead(404);return res.end('Não encontrado');}
   try{
@@ -51,7 +58,8 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
   }catch{res.writeHead(500);res.end('Erro interno');}
   }catch{if(!res.headersSent&&!res.destroyed){res.writeHead(503,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify({error:'Serviço temporariamente indisponível.'}));}}
  });
- server.requestTimeout=15000;
+ server.maxConnections=256;
+ server.maxRequestsPerSocket=1000;
  let maintenance=null;
  const timer=setInterval(()=>{
   if(maintenance)return;
@@ -67,27 +75,28 @@ export async function makePostgresServer({databaseURL,redisURL,redisPrefix,webSe
  const client=await connectPostgres(databaseURL);
  try{await preparePostgres(client);}finally{await client.end();}
  const adapter=createPostgresAdapter(databaseURL);
- let presence;
+ let presence,redisClient;
  try{
   await sweepExpiredAsync(adapter,clock());
   const initialRequired=webSetup&&(await readInstallation(adapter)).required;
   if(initialRequired&&!installKey)mkdirSync(dirname(installKeyFile),{recursive:true,mode:0o700});
   if(!redisURL)throw Error('Defina REDIS_URL para a instalação PostgreSQL.');
-  presence=createRedisPresence(await connectRedis(redisURL),{prefix:redisPrefix||'livrelocal:presence:v1',clock});
+  redisClient=await connectRedis(redisURL);
+  presence=createRedisPresence(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1',clock});
   const server=makeServer({adapter,initialRequired,installKey,installKeyFile:installKey?undefined:installKeyFile,webSetup,clock,secureCookies,presence});
   let closed=false;
   const closeDatabase=async()=>{if(!closed){closed=true;await adapter.close();}};
   server.once('close',()=>{closeDatabase().catch(()=>{});});
   return server;
- }catch(error){presence?.close();await adapter.close();throw error;}
+ }catch(error){redisClient?.disconnect();await adapter.close();throw error;}
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||3000);
  if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT inválida.');
- if(!['127.0.0.1','0.0.0.0','::1'].includes(host))throw Error('HOST inválido.');
- requireServices();
+ if(!['127.0.0.1','::1'].includes(host))throw Error('HOST deve ser uma interface local.');
  let server;
  try{
+  requireServices();
   server=await makePostgresServer({databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,redisPrefix:process.env.LL_REDIS_PREFIX});
  }catch{console.error('Falha ao iniciar o banco ou Redis. Verifique os serviços e a configuração privada.');process.exit(1);}
  server.listen(port,host,()=>console.log('LivreLocal: porta '+port+' (escuta '+host+')'));

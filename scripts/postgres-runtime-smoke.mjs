@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {request} from 'node:http';
 import sharp from 'sharp';
 import {randomUUID,webcrypto} from 'node:crypto';
 import {mkdtempSync,readFileSync,existsSync,rmSync} from 'node:fs';
@@ -34,6 +35,16 @@ async function enroll(account){
 try{
  await start();
  assert.equal((await call('/api/health')).database,'postgres');
+ const invalidHost=await new Promise((resolve,reject)=>{
+  const req=request(base+'/api/health',{headers:{host:'untrusted.example.test'}},res=>{res.resume();resolve(res.statusCode);});
+  req.on('error',reject);req.end();
+ });
+ assert.equal(invalidHost,421);
+ const health=await fetch(base+'/api/health');
+ assert.equal(health.headers.get('x-frame-options'),'DENY');
+ assert.equal(health.headers.get('cross-origin-resource-policy'),'same-origin');
+ assert.match(health.headers.get('permissions-policy'),/microphone=\(self\)/);
+ assert.equal((await fetch(base+'/api/health',{method:'POST'})).status,405);
  assert.equal((await call('/api/install')).required,true);
  assert.equal((await call('/api/install')).redis,true);
  assert.equal((await fetch(base+'/',{redirect:'manual'})).status,302);
