@@ -1,70 +1,66 @@
-# Instalação privada — Ubuntu / aaPanel
+# Instalação nativa — Ubuntu / aaPanel (sem Docker)
 
-LivreLocal está em alfa local. Não publicar na internet: faltam validação de maioridade e e-mail, auditoria criptográfica, moderação operacional e outras medidas de produção. O instalador não altera Nginx, DNS, firewall, certificados ou outros serviços do aaPanel.
+O LivreLocal usa Node.js e SQLite diretamente no servidor. Não precisa de Docker, PHP, MySQL ou Redis. Este ambiente alfa é destinado a testes privados; não habilite proxy público ou portas externas.
 
-## 1. Pré-requisitos
+## 1. Preparar o projeto
 
-- Ubuntu com Docker Engine e Docker Compose v2 recente (suporte a `up --wait`).
-- Acesso SSH de operador autorizado a utilizar o Docker.
-- Git, conexão para baixar a imagem Node e dependências npm.
-- Espaço livre em disco para imagem e banco.
+Instale Node.js 22.13+ e npm pelo gerenciador de Node.js do aaPanel ou pelo sistema. Extraia o ZIP do projeto em uma pasta privada, fora do diretório público de qualquer site Nginx/Apache. Use um usuário dedicado sem privilégios, com acesso de escrita à pasta do projeto. Não execute como root.
 
-Se usa aaPanel, instale/ative Docker pelo painel caso ainda não esteja instalado. O projeto fornece um Compose padrão que também pode ser gerenciado no painel. Não é necessário instalar Node.js no host.
-
-## 2. Instalar
-
-Em uma pasta nova no servidor (não substitua uma instalação existente):
+No terminal, com o mesmo usuário que executará o projeto:
 
 ```sh
 git clone https://github.com/SrTristeSad/LivreLocal.git
 cd LivreLocal
-bash instalar.sh
+bash instalar.sh --prepare-only
 ```
 
-O script cria .env se ausente, constrói a imagem, inicia o container, verifica a saúde HTTP e mantém o SQLite em volume Docker nomeado. Porta padrão: 127.0.0.1:3080. Se houver conflito, edite LL_PORT no .env e execute novamente. Não altere o endereço 127.0.0.1 no Compose para 0.0.0.0. Não abra a porta no firewall.
+Alternativamente, `bash instalar.sh` instala dependências e inicia em primeiro plano para um teste rápido. Não execute duas instâncias sobre o mesmo banco. Se o projeto já estiver instalado, não substitua a pasta data/; para atualizações faça backup com o processo parado e repita a preparação.
 
-## 3. Acessar do Windows
+## 2. Configurar o processo no aaPanel
 
-No PowerShell do seu computador, mantenha este túnel aberto (substitua USUARIO e IP_DA_VPS pelos seus dados SSH):
+Crie um projeto Node.js no gerenciador de aplicações Node do aaPanel. Os nomes dos campos podem variar conforme a versão do painel:
 
-```powershell
-ssh -N -L 3080:127.0.0.1:3080 USUARIO@IP_DA_VPS
-```
+- Diretório de trabalho: pasta raiz LivreLocal (onde está package.json).
+- Versão Node.js: 22.13 ou superior.
+- Comando de início: npm run start:server.
+- Porta: 3080.
+- Usuário: o mesmo usuário sem privilégios da preparação.
+- Não crie um proxy público, domínio ou regra de firewall para este protótipo.
 
-Abra http://127.0.0.1:3080 no navegador. O tráfego entre o computador e a VPS passa pelo SSH. Se alterou LL_PORT, ajuste a porta de destino do túnel. Não crie um proxy público no aaPanel. O navegador local permite Web Crypto em loopback.
+O comando de início executa iniciar.sh, que força bind em 127.0.0.1 e usa data/livrelocal.sqlite como banco padrão. PORT e DB_PATH podem ser configurados como variáveis de ambiente; use as mesmas variáveis ao executar os comandos de administração. O banco, a chave de instalação e os arquivos de projeto não devem ser servidos por Nginx como arquivos estáticos. Acompanhe o processo e os logs pelo aaPanel.
 
-## 4. Assistente de instalação no navegador
+Caso a sua versão do gerenciador não aceite comandos npm, use server/index.mjs como arquivo de entrada, configure HOST=127.0.0.1, PORT=3080 e NODE_ENV=production e mantenha o diretório de trabalho na raiz. Essa alternativa deve ser configurada manualmente com as mesmas permissões privadas.
 
-Em uma base nova, a página inicial redireciona para http://127.0.0.1:3080/install. Obtenha a chave única no terminal autorizado:
+## 3. Abrir o instalador pelo navegador
+
+Na VPS, no terminal do usuário do projeto:
 
 ```sh
 bash gerenciar.sh chave
 ```
 
-Cole a chave no formulário, preencha nome, e-mail e senha do administrador e confirme. O SQLite já está configurado pelo servidor. A conta administrativa recebe a permissão de moderador em uma transação com o marcador de instalação. O formulário não altera domínio ou HTTPS. Após concluir, entre normalmente; a instalação não pode ser repetida mesmo reiniciando o container. Em bases que já possuem contas, a instalação web fica bloqueada para evitar tomada de controle; utilize o comando abaixo para gerenciar moderadores existentes.
+O comando retorna a chave de instalação única em bases novas. Não compartilhe a chave nem cole em chats.
 
-## Moderação adicional ou base existente
+No PowerShell do seu computador:
 
-Caso precise de um moderador adicional, cadastre uma conta de teste exclusiva para a moderação pelo site. Copie o UUID em Minha conta. Na VPS, dentro da pasta do projeto:
-
-```sh
-bash gerenciar.sh moderador grant UUID_DA_CONTA
+```powershell
+ssh -N -L 3080:127.0.0.1:3080 USUARIO@IP_DA_VPS
 ```
 
-Recarregue a página. Não há senha padrão nem cadastro privilegiado automático. Para revogar: `bash gerenciar.sh moderador revoke UUID_DA_CONTA`.
+Acesse http://127.0.0.1:3080/install no navegador. Preencha chave, nome, e-mail, senha e confirmação. O assistente prepara a primeira conta com permissão de moderação; o SQLite já foi criado pelo servidor. Após concluir, entre com a conta criada. Reinstalação via navegador fica bloqueada e a chave é descartada. Bases existentes com contas não são reinstaladas.
 
-## 5. Operação
+## 4. Operação
 
 ```sh
 bash gerenciar.sh status
-bash gerenciar.sh logs
-bash gerenciar.sh parar
-bash gerenciar.sh iniciar
-bash gerenciar.sh reiniciar
+bash gerenciar.sh moderador grant UUID_DA_CONTA
+bash gerenciar.sh moderador revoke UUID_DA_CONTA
 ```
 
-A política de reinício é unless-stopped. O volume livrelocal_database mantém o SQLite ao parar e recriar o container. Filas de entrega e presença são voláteis. O histórico local permanece no navegador, não no volume. O usuário do container não é root; o sistema de arquivos da imagem é somente leitura, com volume de dados gravável. Não execute `docker compose down -v` nem remova o volume, salvo se desejar apagar todo o banco.
+Inicie, pare, reinicie e acompanhe logs no gerenciador Node.js do aaPanel. O banco permanece em data/livrelocal.sqlite e as chaves de instalação pendente ao lado dele. Restrinja permissões e backups. Mensagens pendentes e presença em RAM não sobrevivem a reinicializações; histórico local permanece no navegador.
 
-## 6. Atualizações
+## 5. Atualização e migração
 
-Atualize somente após revisar os commits e fazer backup do banco com o serviço parado, respeitando o caráter privado dos dados. Não há atualização automática, migração reversível garantida ou backup agendado. Para reconstruir a imagem após atualizar os arquivos, execute novamente `bash instalar.sh`. A instalação não cria domínio/HTTPS público nem configura o Nginx: acesso remoto de teste somente pelo túnel SSH. Não use dados pessoais reais.
+A instalação nativa não depende do Docker e não remove containers existentes. Se migrou de Docker, não apague o volume antigo. Pare o serviço anterior, faça backup e copie o banco de forma controlada para o diretório de dados privado do novo processo; ajuste a propriedade para o usuário do projeto. Não execute ambos sobre o mesmo arquivo. A migração não é automática. Consulte [a alternativa Docker](INSTALACAO-DOCKER.md) somente se desejar usar essa modalidade.
+
+O ambiente ainda não é indicado para lançamento público. Não use dados reais. Faltam controles operacionais e auditoria, entre outros requisitos.

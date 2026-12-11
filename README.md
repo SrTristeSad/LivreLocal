@@ -2,13 +2,13 @@
 
 Classificados pessoais temporários e comunidade.
 
-## Instalação Ubuntu / aaPanel (privada)
+## Instalação nativa Ubuntu / aaPanel (sem Docker)
 
-Com Docker Engine e Compose v2 instalados, execute `bash instalar.sh` na pasta do repositório. O serviço fica disponível apenas em 127.0.0.1:3080 da VPS, acessível via túnel SSH. Consulte [o guia de instalação](docs/INSTALACAO.md) para conectar pelo Windows, conceder moderação e administrar o serviço. Não é uma instalação pública.
+Instale Node.js 22.13+ e npm no aaPanel. Em uma pasta privada do projeto, com usuário sem privilégios, execute `bash instalar.sh --prepare-only` e configure o gerenciador Node.js para iniciar `npm run start:server`, porta 3080. Ou execute `bash instalar.sh` para preparar e iniciar em primeiro plano. O servidor fica limitado a 127.0.0.1. Abra o assistente /install pelo túnel SSH. Consulte [o guia nativo](docs/INSTALACAO.md). Docker é opcional e usa [um guia separado](docs/INSTALACAO-DOCKER.md) e os scripts instalar-docker.sh e gerenciar-docker.sh.
 
 ## Assistente de instalação web
 
-Em uma base nova, o servidor iniciado por `npm start` ou pelo Docker redireciona para `/install`. O SQLite é preparado automaticamente, mas cadastro/login ficam bloqueados até configurar o primeiro moderador. Para consultar a chave de instalação, use `npm run setup:key` (Windows/Linux local, segundo terminal) ou `bash gerenciar.sh chave` (Docker). A chave é aleatória, persistida em arquivo privado ao lado do banco enquanto a instalação estiver pendente; nunca é retornada pela API. A instalação exige origem válida, limita tentativas e grava conta, nome, permissão e marcador em uma transação. Bases existentes com contas e bases concluídas não podem ser reinstaladas pelo navegador. A conta inicial precisa entrar após concluir. O instalador não publica domínio ou ativa categorias restritas.
+Em uma base nova, o servidor iniciado por `npm start` ou pelo Docker redireciona para `/install`. O SQLite é preparado automaticamente, mas cadastro/login ficam bloqueados até configurar o primeiro moderador. Para consultar a chave de instalação, use `npm run setup:key` (Windows/Linux local, segundo terminal) ou `bash gerenciar.sh chave` (nativo) ou `bash gerenciar-docker.sh chave` (Docker). A chave é aleatória, persistida em arquivo privado ao lado do banco enquanto a instalação estiver pendente; nunca é retornada pela API. A instalação exige origem válida, limita tentativas e grava conta, nome, permissão e marcador em uma transação. Bases existentes com contas e bases concluídas não podem ser reinstaladas pelo navegador. A conta inicial precisa entrar após concluir. O instalador não publica domínio ou ativa categorias restritas.
 
 ## Teste local
 

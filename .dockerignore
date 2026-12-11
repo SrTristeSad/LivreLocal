@@ -10,3 +10,4 @@ browser-artifacts
 coverage
 test
 scripts
+*.install-key
