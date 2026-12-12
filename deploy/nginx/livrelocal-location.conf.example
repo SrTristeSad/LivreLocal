@@ -1,0 +1,42 @@
+# EXEMPLO: inserir no server HTTPS do domínio dedicado no aaPanel.
+# Substitua beta.example.test e a porta antes de usar.
+# Não publique este arquivo como recurso web.
+# O aaPanel é responsável pelo certificado e redirect de HTTP para HTTPS.
+# Para o alfa, proteja o vhost com autenticação HTTP ou allowlist de IP.
+auth_basic "LivreLocal - beta privado";
+auth_basic_user_file /etc/nginx/livrelocal-beta.htpasswd;
+client_max_body_size 3m;
+client_body_timeout 15s;
+send_timeout 20s;
+
+location = /install { return 404; }
+location = /install.js { return 404; }
+location = /api/install { return 404; }
+location = /api/health { return 404; }
+
+location / {
+    # Nunca use root, alias ou try_files apontando para o repositório.
+    proxy_pass http://127.0.0.1:3080;
+    proxy_http_version 1.1;
+    proxy_set_header Host beta.example.test;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Real-IP $remote_addr;
+    # Descartar cabeçalhos enviados pelo cliente.
+    proxy_set_header Forwarded "";
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header X-Forwarded-Host "";
+    proxy_set_header X-Forwarded-Port "";
+    proxy_set_header Authorization "";
+    proxy_set_header Connection "";
+    # Arquivo privado, contendo APENAS:
+    # proxy_set_header X-LivreLocal-Proxy-Key "CHAVE_HEXADECIMAL_DE_64_CARACTERES";
+    include /etc/nginx/livrelocal-proxy-key.conf;
+    proxy_connect_timeout 4s;
+    proxy_send_timeout 20s;
+    proxy_read_timeout 30s;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    # Evitar armazenar mensagens em arquivos temporários do proxy.
+    proxy_max_temp_file_size 0;
+    proxy_cache off;
+}

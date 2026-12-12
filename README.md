@@ -6,7 +6,7 @@ Plataforma de classificados, comunidade e conversas privadas. Alfa de testes pri
 
 Requisitos: Node.js 22.13+, PostgreSQL e Redis. PostgreSQL é o único banco operacional; Redis é obrigatório para presença. Configure os serviços e as credenciais privadas no aaPanel. Execute `bash instalar.sh --prepare-only` e inicie pelo gerenciador Node.js com `npm run start:server`.
 
-Consulte [o manual de instalação](docs/INSTALACAO.md) e [PostgreSQL + Redis](docs/POSTGRES-REDIS.md). O assistente /install configura a primeira conta administrativa. Acesso privado por túnel SSH; não há configuração automática de domínio público.
+Consulte [o manual de instalação](docs/INSTALACAO.md) e [PostgreSQL + Redis](docs/POSTGRES-REDIS.md). O assistente /install configura a primeira conta administrativa. Acesso privado por túnel SSH. Para homologação por domínio HTTPS, consulte [o guia de proxy reverso](docs/HTTPS-AAPANEL.md). O domínio é opcional, desativado por padrão e exige configuração manual.
 
 ## Desenvolvimento
 

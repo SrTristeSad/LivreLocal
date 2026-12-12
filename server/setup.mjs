@@ -9,7 +9,7 @@ const KEY=/^[a-f0-9]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest();
 const fail=(status,message)=>Object.assign(Error(message),{status});
 function json(res,status,data){closeUnreadRequest(res);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
-export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,secureCookies=false,adapter,initialRequired=false}={}){
+export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,adapter,initialRequired=false}={}){
  if(adapter?.dialect!=='postgres')throw Error('PostgreSQL obrigatório.');
  let digest=null,busy=false,attempts=0,windowUntil=0;
  // Existing accounts always lock bootstrap, including databases created before this feature.
@@ -27,11 +27,11 @@ export function makeInstaller({enabled=false,keyPath,key,clock=Date.now,secureCo
  };
  async function handle(req,res){
   try{
-   if(!enabled)throw fail(404,'Instalador desativado.');
+   if(!enabled||req.llAccess?.public)throw fail(404,'Instalador desativado.');
    if(req.method==='GET')return json(res,200,{required:await required(),database:'PostgreSQL',redis:true,mode:'private-test'});
    if(req.method!=='POST')throw fail(405,'Método não permitido.');
    if(!(await required())||!digest)throw fail(409,'Instalação já concluída ou indisponível.');
-   if(req.headers.origin!==(secureCookies?'https://':'http://')+req.headers.host)throw fail(403,'Origem não permitida.');
+   if(req.headers.origin!==req.llAccess?.origin)throw fail(403,'Origem não permitida.');
    const now=clock();
    if(now>=windowUntil){attempts=0;windowUntil=now+60000;}
    if(busy||attempts>=8)throw fail(429,'Aguarde e tente novamente.');

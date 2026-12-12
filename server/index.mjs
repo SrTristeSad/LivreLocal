@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {createPostgresAdapter,sql} from './db-adapter.mjs';
-import {privateHost,requestPath,securityHeaders} from './http-security.mjs';
+import {requestAccess,privateOnly,requestPath,securityHeaders} from './http-security.mjs';
 import {createReadiness} from './readiness.mjs';
 import {createAuthLimit} from './auth-limit.mjs';
 import {requestBudget,validateBodyHeaders,createRequestGate,closeUnreadRequest} from './request-budget.mjs';
@@ -12,7 +12,7 @@ import {connectPostgres,preparePostgres} from './postgres.mjs';
 import {readInstallation,sweepExpiredAsync} from './db-repositories.mjs';
 import {createAsyncConversationRepository} from './conversation-repository.mjs';
 import {createAsyncDeviceRepository} from './device-repository.mjs';
-import {requireServices,postgresKeyPath} from './runtime-config.mjs';
+import {requireServices,postgresKeyPath,publicAccess} from './runtime-config.mjs';
 import {categories} from '../shared/categories.mjs';
 import {makeInstaller} from './setup.mjs';
 import {makeApi} from './api.mjs';
@@ -22,19 +22,22 @@ import {createSealedTransport} from './sealed-transport.mjs';
 const assets = {'/':'index.html','/install':'install.html','/install.js':'install.js','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/device-keys.js':'device-keys.js','/key-protocol.js':'key-protocol.js','/message-crypto.js':'message-crypto.js','/peer-trust.js':'peer-trust.js','/sealed-storage.js':'sealed-storage.js','/sealed-content.js':'sealed-content.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css'};
 const types = {'/':'text/html; charset=utf-8','/install':'text/html; charset=utf-8','/install.js':'text/javascript; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/device-keys.js':'text/javascript; charset=utf-8','/key-protocol.js':'text/javascript; charset=utf-8','/message-crypto.js':'text/javascript; charset=utf-8','/peer-trust.js':'text/javascript; charset=utf-8','/sealed-storage.js':'text/javascript; charset=utf-8','/sealed-content.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
 // Internal HTTP server: no alternate database or presence backend.
-function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,initialRequired,installKeyFile,authLimit}){
+function makeServer({clock,webSetup,installKey,presence,adapter,initialRequired,installKeyFile,authLimit,publicConfig}){
  if(adapter?.dialect!=='postgres'||!presence)throw Error('PostgreSQL e Redis obrigatórios.');
  const messageQueue=createMessageQueue(null,{clock,repository:createAsyncConversationRepository(adapter)});
  const sealedQueue=createSealedTransport(null,{clock,repository:createAsyncDeviceRepository(adapter)});
- const api=makeApi(null,{clock,secureCookies,presence,messageQueue,sealedQueue,adapter,authLimit});
- const installer=makeInstaller({enabled:webSetup,clock,secureCookies,key:installKey,adapter,initialRequired,keyPath:installKeyFile});
+ const api=makeApi(null,{clock,presence,messageQueue,sealedQueue,adapter,authLimit});
+ const installer=makeInstaller({enabled:webSetup,clock,key:installKey,adapter,initialRequired,keyPath:installKeyFile});
  const ready=createReadiness({postgres:async()=> (await adapter.get(sql`SELECT 1 AS ok`))?.ok===1,redis:()=>presence.health()});
  const acquire=createRequestGate();
  const server=createServer({maxHeaderSize:8192,headersTimeout:10000,requestTimeout:15000,keepAliveTimeout:5000,connectionsCheckingInterval:1000},async(req,res)=>{
-  securityHeaders(res);
-  if(!privateHost(req)){res.writeHead(421,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Endereço não permitido.');}
+  const access=requestAccess(req,publicConfig);
+  securityHeaders(res,access?.secure);
+  if(!access){res.writeHead(421,{'Content-Type':'text/plain; charset=utf-8','Connection':'close'});return res.end('Endereço não permitido.');}
+  req.llAccess=access;
   const path=requestPath(req.url);
   if(path===null){res.writeHead(400,{'Content-Type':'text/plain; charset=utf-8'});return res.end('Requisição inválida.');}
+  if(access.public&&privateOnly(path)){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Connection':'close'});return res.end('Não encontrado');}
   const limit=requestBudget(req.method,path);
   try{validateBodyHeaders(req,limit);}catch(error){
    res.writeHead(error.status||400,{'Content-Type':'application/json; charset=utf-8','Connection':'close'});
@@ -50,7 +53,7 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
   try{
   if(path==='/api/install')return await installer.handle(req,res);
   if(path!=='/api/health'&&await installer.required()){
-   if(path==='/api/health'){} // Health checks indicate process readiness, not completed setup.
+   if(access.public){res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8','Connection':'close','Retry-After':'60'});return res.end('Serviço temporariamente indisponível.');}
    else if(path.startsWith('/api/')){res.writeHead(503,{'Content-Type':'application/json; charset=utf-8'});return res.end(JSON.stringify({error:'Conclua a instalação primeiro.'}));}
    else if(path==='/'){res.writeHead(302,{Location:'/install'});return res.end();}
    else if(!['/install','/install.js','/style.css'].includes(path)){res.writeHead(404);return res.end('Não encontrado');}
@@ -86,8 +89,10 @@ function makeServer({clock,secureCookies,webSetup,installKey,presence,adapter,in
  // PostgreSQL pool ownership belongs to makePostgresServer's caller.
  return server;
 }
-export async function makePostgresServer({databaseURL,redisURL,redisPrefix,webSetup=true,installKey,installKeyFile=postgresKeyPath(),clock=Date.now,secureCookies=false}={}){
+export async function makePostgresServer({databaseURL,redisURL,redisPrefix,webSetup=true,installKey,installKeyFile=postgresKeyPath(),clock=Date.now,publicOrigin='',proxyKey=''}={}){
+ const publicConfig=publicAccess(publicOrigin,proxyKey);
  if(!databaseURL||!redisURL)throw Error('PostgreSQL e Redis obrigatórios.');
+ if(publicConfig&&!webSetup)throw Error('Instalação deve ser habilitada no modo de domínio.');
  const client=await connectPostgres(databaseURL);
  try{await preparePostgres(client);}finally{await client.end();}
  const adapter=createPostgresAdapter(databaseURL);
@@ -99,7 +104,7 @@ export async function makePostgresServer({databaseURL,redisURL,redisPrefix,webSe
   if(!redisURL)throw Error('Defina REDIS_URL para a instalação PostgreSQL.');
   redisClient=await connectRedis(redisURL);
   presence=createRedisPresence(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1',clock});
-  const server=makeServer({adapter,initialRequired,installKey,installKeyFile:installKey?undefined:installKeyFile,webSetup,clock,secureCookies,presence,authLimit:createAuthLimit(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1'})});
+  const server=makeServer({adapter,initialRequired,installKey,installKeyFile:installKey?undefined:installKeyFile,webSetup,clock,publicConfig,presence,authLimit:createAuthLimit(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1'})});
   let closed=false;
   const closeDatabase=async()=>{if(!closed){closed=true;await adapter.close();}};
   server.once('close',()=>{closeDatabase().catch(()=>{});});
@@ -113,7 +118,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  let server;
  try{
   requireServices();
-  server=await makePostgresServer({databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,redisPrefix:process.env.LL_REDIS_PREFIX});
+  server=await makePostgresServer({databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,redisPrefix:process.env.LL_REDIS_PREFIX,publicOrigin:process.env.LL_PUBLIC_ORIGIN,proxyKey:process.env.LL_PROXY_KEY});
  }catch{console.error('Falha ao iniciar o banco ou Redis. Verifique os serviços e a configuração privada.');process.exit(1);}
  server.listen(port,host,()=>console.log('LivreLocal: porta '+port+' (escuta '+host+')'));
  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{server.close();server.closeIdleConnections();});

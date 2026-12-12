@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {request} from 'node:http';
 import sharp from 'sharp';
-import {randomUUID,webcrypto} from 'node:crypto';
+import {randomUUID,randomBytes,webcrypto} from 'node:crypto';
 import {mkdtempSync,readFileSync,existsSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,7 +10,8 @@ import {createPostgresAdapter,sql} from '../server/db-adapter.mjs';
 import {generateIdentity,signEnrollment,identityFingerprint} from '../web/device-keys.js';
 import {sealMessage,openMessage} from '../web/message-crypto.js';
 if(process.env.LL_TEST_DISPOSABLE_POSTGRES!=='1'||new URL(process.env.DATABASE_URL).pathname!=='/livrelocal_runtime_test')throw Error('Use apenas banco dedicado de teste descartável.');
-const dir=mkdtempSync(join(tmpdir(),'ll-pg-runtime-')),installKeyFile=join(dir,'pg.install-key'),options={databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,redisPrefix:'ll-runtime:'+randomUUID(),installKeyFile};
+const publicOrigin='https://beta.example.test',proxyKey=randomBytes(32).toString('hex');
+const dir=mkdtempSync(join(tmpdir(),'ll-pg-runtime-')),installKeyFile=join(dir,'pg.install-key'),options={databaseURL:process.env.DATABASE_URL,redisURL:process.env.REDIS_URL,redisPrefix:'ll-runtime:'+randomUUID(),installKeyFile,publicOrigin,proxyKey};
 const db=createPostgresAdapter(options.databaseURL);
 let server,base;
 async function start(){server=await makePostgresServer(options);await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;}
@@ -19,6 +20,17 @@ async function call(path,method='GET',data,cookie,status=200){
  const r=await fetch(base+path,{method,headers:{origin:base,...(data!==undefined?{'content-type':'application/json'}:{}),...(cookie?{cookie}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})});
  const result=await r.json();assert.equal(r.status,status,method+' '+path+' '+JSON.stringify(result));
  return {...result,cookie:r.headers.get('set-cookie')?.split(';')[0]};
+}
+// Simulate the local reverse proxy via actual HTTP, with no TLS certificate
+// or public network. TLS termination itself is configured externally.
+function proxied(path,{method='GET',data,cookie,headers={}}={}){
+ return new Promise((resolve,reject)=>{
+  const payload=data===undefined?undefined:JSON.stringify(data);
+  const req=request(base+path,{method,headers:{host:'beta.example.test','x-forwarded-proto':'https','x-real-ip':'192.0.2.5','x-livrelocal-proxy-key':proxyKey,origin:publicOrigin,...(cookie?{cookie}:{}),...(payload?{'content-type':'application/json','content-length':Buffer.byteLength(payload)}:{}),...headers}},res=>{
+   const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,text:Buffer.concat(chunks).toString()}));
+  });
+  req.on('error',reject);req.end(payload);
+ });
 }
 const password='runtime-test-password';
 async function register(email){return call('/api/auth/register','POST',{email,password},null,201);}
@@ -46,6 +58,12 @@ try{
  assert.match(health.headers.get('permissions-policy'),/microphone=\(self\)/);
  assert.equal((await fetch(base+'/api/health',{method:'POST'})).status,405);
  assert.equal((await call('/api/install')).required,true);
+ for(const path of ['/install','/install.js','/api/install','/api/health'])assert.equal((await proxied(path)).status,404);
+ assert.equal((await proxied('/')).status,503);
+ assert.equal((await proxied('/api/auth/register',{method:'POST',data:{email:'early-proxy@example.test',password}})).status,503);
+ assert.equal((await proxied('/',{headers:{'x-livrelocal-proxy-key':'0'.repeat(64)}})).status,421);
+ assert.equal((await proxied('/',{headers:{'x-forwarded-proto':'http'}})).status,421);
+ assert.equal((await proxied('/install',{headers:{host:'localhost'}})).status,421);
  assert.equal((await call('/api/install')).redis,true);
  assert.equal((await fetch(base+'/',{redirect:'manual'})).status,302);
  await call('/api/auth/register','POST',{email:'early@example.test',password},null,503);
@@ -56,6 +74,25 @@ try{
  await call('/api/install','POST',adminData,null,409);
  const m=await login(adminData.email),a=await register('runtime-a@example.test'),b=await register('runtime-b@example.test');
  assert.equal(m.moderator,true);
+ assert.equal((await proxied('/')).status,200);
+ assert.equal((await proxied('/')).headers['strict-transport-security'],'max-age=86400');
+ const wrongOrigin=await proxied('/api/auth/login',{method:'POST',data:{email:adminData.email,password},headers:{origin:'https://untrusted.example.test'}});
+ assert.equal(wrongOrigin.status,403);
+ const secureLogin=await proxied('/api/auth/login',{method:'POST',data:{email:adminData.email,password}});
+ assert.equal(secureLogin.status,200);
+ const secureCookie=secureLogin.headers['set-cookie'][0];
+ assert.match(secureCookie,/^__Host-ll_session=[a-f0-9]{64};/);
+ for(const flag of ['Secure','HttpOnly','SameSite=Strict','Path=/'])assert.ok(secureCookie.includes(flag));
+ assert.ok(!/Domain=/i.test(secureCookie));
+ assert.equal((await proxied('/api/me',{cookie:m.cookie})).status,401);
+ const publicCookie=secureCookie.split(';')[0];
+ assert.equal((await call('/api/me','GET',undefined,publicCookie,401)).error,'Entre na sua conta.');
+ const publicMe=await proxied('/api/me',{cookie:publicCookie});
+ assert.equal(publicMe.status,200);assert.equal(JSON.parse(publicMe.text).account.id,m.id);
+ const loggedOut=await proxied('/api/auth/logout',{method:'POST',cookie:publicCookie});
+ assert.equal(loggedOut.status,200);assert.match(loggedOut.headers['set-cookie'][0],/Max-Age=0; Secure/);
+ assert.equal((await proxied('/api/me',{cookie:publicCookie})).status,401);
+ assert.equal((await proxied('/api/install')).status,404);
  // Oversized Content-Length is rejected before reading or authenticating.
  const oversized=await fetch(base+'/api/me/name',{method:'POST',headers:{origin:base,cookie:a.cookie,'content-type':'application/json'},body:JSON.stringify({display_name:'x'.repeat(17000)})});
  assert.equal(oversized.status,413);

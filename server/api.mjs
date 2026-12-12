@@ -29,11 +29,13 @@ function json(res, status, data) {
   res.end(JSON.stringify(data));
 }
 function cookieToken(req) {
-  const pairs=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith('ll_session='));
+  const name=req.llAccess.secure?'__Host-ll_session':'ll_session';
+  const pairs=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));
   if(pairs.length!==1)return undefined;
-  return /^ll_session=([a-f0-9]{64})$/.exec(pairs[0])?.[1];
+  const value=pairs[0].slice(name.length+1);
+  return /^[a-f0-9]{64}$/.test(value)?value:undefined;
 }
-export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messageQueue,sealedQueue,adapter,authLimit}={}) {
+export function makeApi(db, {clock=Date.now,presence,messageQueue,sealedQueue,adapter,authLimit}={}) {
   const authRepository=createAsyncAuthRepository(adapter);
   const listings=createAsyncListingRepository(adapter);
   let activeAuth = 0;
@@ -53,15 +55,16 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
     if(!user.moderator) throw fail(403,'Acesso administrativo negado.');
     return user;
   }
-  function setCookie(res, token, age) {
-    res.setHeader('Set-Cookie','ll_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(secureCookies?'; Secure':''));
+  function setCookie(req,res, token, age) {
+    const name=req.llAccess.secure?'__Host-ll_session':'ll_session';
+    res.setHeader('Set-Cookie',name+'='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(req.llAccess.secure?'; Secure':''));
   }
   async function session(req,res,id,now,newAccount) {
     const token=randomBytes(32).toString('hex'),hash=sha(token);
     const previous=cookieToken(req),old=previous?sha(previous):null;
     const {oldAccount}=await authRepository.createSession({id,hash,old,agent:req.headers['user-agent'],now,newAccount});
     if(old)try{await presence.remove(old,oldAccount);}catch{/* TTL bounds stale presence. */}
-    setCookie(res,token,7*86400);
+    setCookie(req,res,token,7*86400);
   }
   const admin=(req,user,create,action)=>withModeratorAccess(adapter,{id:user.id,hash:sha(cookieToken(req)),clock},scope=>action(create(scope)));
   const community=makeCommunity(db,{clock,account,requireAccount,requireModerator,body,json,repository:createAsyncCommunityRepository(adapter),admin:(req,user,action)=>admin(req,user,createAsyncCommunityRepository,action)});
@@ -76,7 +79,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
     try {
       if (method !== 'GET') {
         const origin = req.headers.origin;
-        const expected = (secureCookies?'https://':'http://')+req.headers.host;
+        const expected = req.llAccess.origin;
         if (origin !== expected) throw fail(403,'Origem não permitida.');
       }
       if(path==='/api/admin/private-reports'||path.startsWith('/api/admin/private-reports/')||/^\/api\/conversations\/[a-f0-9-]{36}\/(?:block|report)$/.test(path))return await privateSafety(req,res,path);
@@ -89,7 +92,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
         if (activeAuth >= 4) throw fail(429,'Tente novamente mais tarde.');
         activeAuth++;
         try {
-          await authLimit(req.socket.remoteAddress);
+          await authLimit(req.llAccess.address);
           const input=await body(req);const email=emailOf(input.email);
           if (!validEmail(email) || !validPassword(input.password)) throw fail(400,'E-mail inválido ou senha fora do limite de 12 a 128 caracteres.');
           if (path.endsWith('/register')) {
@@ -105,7 +108,7 @@ export function makeApi(db, {clock=Date.now, secureCookies=false,presence,messag
       }
       if(path==='/api/auth/logout' && method==='POST'){
         const token=cookieToken(req);if(token){const key=sha(token),owner=await authRepository.logout(key);try{await presence.remove(key,owner);}catch{/* TTL expires stale presence. */}}
-        setCookie(res,'',0);return json(res,200,{ok:true});
+        setCookie(req,res,'',0);return json(res,200,{ok:true});
       }
       if(path==='/api/me/sessions'&&method==='GET'){
         const user=await requireAccount(req,now);
