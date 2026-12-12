@@ -8,3 +8,7 @@ data/
 coverage/
 browser-artifacts/
 *.install-key
+
+# Private database backups
+*.dump
+*.backup

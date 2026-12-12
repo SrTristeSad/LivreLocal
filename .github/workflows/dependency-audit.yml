@@ -1,0 +1,22 @@
+name: Dependency audit
+on:
+  push:
+    paths: ['package.json', 'package-lock.json', '.github/workflows/dependency-audit.yml']
+  pull_request:
+    paths: ['package.json', 'package-lock.json', '.github/workflows/dependency-audit.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '21 7 * * 1'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high

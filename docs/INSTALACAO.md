@@ -21,3 +21,7 @@ O ambiente ainda é um alfa privado. Não exponha publicamente sem concluir os c
 ## Proteções do ambiente privado
 
 O servidor escuta somente em loopback (127.0.0.1 ou ::1). Sem configurar o domínio, aceita apenas Host local. O túnel SSH continua funcionando mesmo com portas locais diferentes. Para um domínio HTTPS de testes, siga o [guia de proxy reverso](HTTPS-AAPANEL.md). O endpoint /api/health consulta os dois serviços e retorna HTTP 503 quando a verificação falha ou excede o tempo limite. Os resultados são reutilizados por até um segundo. A chave de instalação deve ser um arquivo regular, privado, sem links simbólicos ou físicos; em Linux deve pertencer ao usuário do processo e ter permissões sem acesso a grupo/outros (600 recomendado). Se a chave antiga tiver permissões incorretas, corrija-as pelo terminal autorizado, sem compartilhar seu conteúdo.
+
+## Manutenção
+
+Consulte [backup e segurança](BACKUP-SEGURANCA.md) para criar cópias privadas, recuperar em uma base separada e verificar privilégios dos serviços.

@@ -13,3 +13,7 @@ Consulte [o manual de instalação](docs/INSTALACAO.md) e [PostgreSQL + Redis](d
 `npm install` e `npm test` executam testes unitários independentes de banco. O CI executa os testes de integração dos repositórios, instalação nativa, instalação no navegador e navegação Chromium com PostgreSQL e Redis descartáveis. Não execute integração contra dados reais.
 
 Contas, anúncios, fotos, moderação, mural, sessões e permissões persistem no PostgreSQL. Mensagens temporárias ficam em RAM; o histórico local está no dispositivo. O canal cifrado é experimental, não auditado. Categorias restritas permanecem desativadas. Não utilize dados reais neste alfa.
+
+## Manutenção e recuperação
+
+Veja [backup e segurança](docs/BACKUP-SEGURANCA.md). Os comandos administrativos são locais, sem acesso por rota HTTP. O backup não é criptografado e deve ser armazenado em volume privado criptografado. A recuperação deve ser validada em uma base separada antes de trocar a base ativa.
