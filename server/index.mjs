@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {mkdirSync} from 'node:fs';
@@ -19,14 +20,14 @@ import {makeApi} from './api.mjs';
 import {connectRedis,createRedisPresence} from './redis-presence.mjs';
 import {createMessageQueue} from './messages.mjs';
 import {createSealedTransport} from './sealed-transport.mjs';
-const assets = {'/':'index.html','/install':'install.html','/install.js':'install.js','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/device-keys.js':'device-keys.js','/key-protocol.js':'key-protocol.js','/message-crypto.js':'message-crypto.js','/peer-trust.js':'peer-trust.js','/sealed-storage.js':'sealed-storage.js','/sealed-content.js':'sealed-content.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css'};
-const types = {'/':'text/html; charset=utf-8','/install':'text/html; charset=utf-8','/install.js':'text/javascript; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/device-keys.js':'text/javascript; charset=utf-8','/key-protocol.js':'text/javascript; charset=utf-8','/message-crypto.js':'text/javascript; charset=utf-8','/peer-trust.js':'text/javascript; charset=utf-8','/sealed-storage.js':'text/javascript; charset=utf-8','/sealed-content.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'};
+const assets = {'/':'index.html','/install':'install.html','/install.js':'install.js','/app.js':'app.js','/chat-storage.js':'chat-storage.js','/stickers.js':'stickers.js','/voice.js':'voice.js','/device-keys.js':'device-keys.js','/key-protocol.js':'key-protocol.js','/message-crypto.js':'message-crypto.js','/peer-trust.js':'peer-trust.js','/sealed-storage.js':'sealed-storage.js','/sealed-content.js':'sealed-content.js','/voice-worklet.js':'voice-worklet.js','/style.css':'style.css','/image-policy.js':'../shared/image-policy.mjs'};
+const types = {'/':'text/html; charset=utf-8','/install':'text/html; charset=utf-8','/install.js':'text/javascript; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/chat-storage.js':'text/javascript; charset=utf-8','/stickers.js':'text/javascript; charset=utf-8','/voice.js':'text/javascript; charset=utf-8','/device-keys.js':'text/javascript; charset=utf-8','/key-protocol.js':'text/javascript; charset=utf-8','/message-crypto.js':'text/javascript; charset=utf-8','/peer-trust.js':'text/javascript; charset=utf-8','/sealed-storage.js':'text/javascript; charset=utf-8','/sealed-content.js':'text/javascript; charset=utf-8','/voice-worklet.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8','/image-policy.js':'text/javascript; charset=utf-8'};
 // Internal HTTP server: no alternate database or presence backend.
-function makeServer({clock,webSetup,installKey,presence,adapter,initialRequired,installKeyFile,authLimit,publicConfig}){
+function makeServer({clock,webSetup,installKey,presence,adapter,initialRequired,installKeyFile,authLimit,imageNoticeLimit,publicConfig}){
  if(adapter?.dialect!=='postgres'||!presence)throw Error('PostgreSQL e Redis obrigatórios.');
  const messageQueue=createMessageQueue(null,{clock,repository:createAsyncConversationRepository(adapter)});
  const sealedQueue=createSealedTransport(null,{clock,repository:createAsyncDeviceRepository(adapter)});
- const api=makeApi(null,{clock,presence,messageQueue,sealedQueue,adapter,authLimit});
+ const api=makeApi(null,{clock,presence,messageQueue,sealedQueue,adapter,authLimit,imageNoticeLimit});
  const installer=makeInstaller({enabled:webSetup,clock,key:installKey,adapter,initialRequired,keyPath:installKeyFile});
  const ready=createReadiness({postgres:async()=> (await adapter.get(sql`SELECT 1 AS ok`))?.ok===1,redis:()=>presence.health()});
  const acquire=createRequestGate();
@@ -104,7 +105,7 @@ export async function makePostgresServer({databaseURL,redisURL,redisPrefix,webSe
   if(!redisURL)throw Error('Defina REDIS_URL para a instalação PostgreSQL.');
   redisClient=await connectRedis(redisURL);
   presence=createRedisPresence(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1',clock});
-  const server=makeServer({adapter,initialRequired,installKey,installKeyFile:installKey?undefined:installKeyFile,webSetup,clock,publicConfig,presence,authLimit:createAuthLimit(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1'})});
+  const server=makeServer({adapter,initialRequired,installKey,installKeyFile:installKey?undefined:installKeyFile,webSetup,clock,publicConfig,presence,authLimit:createAuthLimit(redisClient,{prefix:redisPrefix||'livrelocal:presence:v1'}),imageNoticeLimit:createAuthLimit(redisClient,{prefix:'ll:notice:'+createHash('sha256').update(redisPrefix||'livrelocal:presence:v1').digest('hex'),perAddress:10,global:60})});
   let closed=false;
   const closeDatabase=async()=>{if(!closed){closed=true;await adapter.close();}};
   server.once('close',()=>{closeDatabase().catch(()=>{});});

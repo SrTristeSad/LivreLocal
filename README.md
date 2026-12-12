@@ -17,3 +17,7 @@ Contas, anúncios, fotos, moderação, mural, sessões e permissões persistem n
 ## Manutenção e recuperação
 
 Veja [backup e segurança](docs/BACKUP-SEGURANCA.md). Os comandos administrativos são locais, sem acesso por rota HTTP. O backup não é criptografado e deve ser armazenado em volume privado criptografado. A recuperação deve ser validada em uma base separada antes de trocar a base ativa.
+
+## Direitos de imagem
+
+Consulte [a política e o procedimento de retirada](docs/DIREITOS-DE-IMAGEM.md). A homologação inclui aceite no envio de fotos e formulário de notificação sem conta; contato e revisão jurídica permanecem necessários antes da publicação.

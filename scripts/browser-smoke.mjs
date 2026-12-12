@@ -55,6 +55,16 @@ async function activate(page,id){
 }
 try{
  browser=await chromium.launch({headless:true});
+ const guest=await browser.newPage();
+ await open(guest,'politica-imagem');
+ await waitText(guest,'Política de direitos de imagem');
+ await guest.getByRole('link',{name:'Solicitar retirada de imagem',exact:true}).click();
+ await guest.getByLabel('E-mail para retorno').fill('third-party@example.test');
+ await guest.getByLabel('Referência do conteúdo').fill('referência de teste');
+ await guest.getByLabel('Descrição do pedido').fill('Pedido de homologação sem conta.');
+ await guest.getByRole('checkbox').check();
+ await guest.getByRole('button',{name:'Enviar solicitação',exact:true}).click();
+ await waitText(guest,'Solicitação recebida');await guest.close();
  const a=await account('ana@example.test','Ana Teste');
  const b=await account('beto@example.test','Beto Teste');
  const m=await account('mod@example.test','Moderador Teste');

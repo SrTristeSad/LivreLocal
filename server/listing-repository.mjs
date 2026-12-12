@@ -25,11 +25,11 @@ function* pendingList(now){
 function* active(user,now){
  return !!(yield get(sql`SELECT id FROM listings WHERE account_id=${user} AND expires_at>${now}`));
 }
-function* create({id,user,category,title,description,state,city,now,expires,photo}){
+function* create({id,user,category,title,description,state,city,now,expires,photo,photoPolicy=null}){
  if(!['amizades','companhia','hobbies'].includes(category))throw fail(403,'Categoria indisponível.');
  if(yield* active(user,now))throw fail(409,'Já existe um anúncio ativo nesta conta.');
  yield run(sql`INSERT INTO listings(id,account_id,category,title,description,state,city,created_at,expires_at) VALUES (${id},${user},${category},${title},${description},${state},${city},${now},${expires})`);
- if(photo)yield run(sql`INSERT INTO listing_photos(listing_id,jpeg) VALUES (${id},${Buffer.from(photo)})`);
+ if(photo)yield run(sql`INSERT INTO listing_photos(listing_id,jpeg,policy_version,policy_accepted_at) VALUES (${id},${Buffer.from(photo)},${photoPolicy},${photoPolicy?now:null})`);
  return {id,expires_at:expires,moderation:'pending',has_photo:!!photo};
 }
 function* remove(id,user){

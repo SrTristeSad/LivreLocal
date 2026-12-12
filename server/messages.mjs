@@ -1,3 +1,4 @@
+import {IMAGE_POLICY_VERSION} from '../shared/image-policy.mjs';
 import {randomBytes,createCipheriv,createDecipheriv,createHash} from 'node:crypto';
 import {normalizePhoto} from './photos.mjs';
 import {validateVoice} from './voice.mjs';
@@ -184,6 +185,7 @@ export function makeMessages(queue,{clock,requireAccount,body,json}){
     const input=await body(req,3*1024*1024);
     if((await requireAccount(req,clock())).id!==user)throw fail(401,'Sessão alterada.');
     await queue.authorize(conversation,user);
+    if(input.kind==='photo'&&input.photo_policy!==IMAGE_POLICY_VERSION)throw fail(400,'Confirme a política de direitos de imagem antes de enviar a foto.');
     const photo=input.kind==='photo'?await normalizePhoto(input.photo):undefined;
     if((await requireAccount(req,clock())).id!==user)throw fail(401,'Sessão alterada.');
     const receipt=await queue.send(conversation,user,input,photo);

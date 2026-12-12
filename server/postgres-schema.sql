@@ -128,3 +128,17 @@ END;
 $$;
 DROP TRIGGER IF EXISTS close_conversations_after_block ON blocks;
 CREATE TRIGGER close_conversations_after_block AFTER INSERT ON blocks FOR EACH ROW EXECUTE FUNCTION livrelocal.close_conversations_after_block();
+
+-- Versioned declaration for new listing photos. Existing photos remain NULL
+-- (no retroactive claim of acceptance).
+ALTER TABLE listing_photos ADD COLUMN IF NOT EXISTS policy_version TEXT;
+ALTER TABLE listing_photos ADD COLUMN IF NOT EXISTS policy_accepted_at BIGINT;
+CREATE TABLE IF NOT EXISTS image_notices (
+ id TEXT PRIMARY KEY, email TEXT NOT NULL, reference TEXT NOT NULL,
+ listing_id TEXT, target_id TEXT, reason TEXT NOT NULL,
+ claimant_role TEXT NOT NULL, detail TEXT NOT NULL, created_at BIGINT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','removed','dismissed','reviewed')),
+ reviewer_id TEXT, reviewed_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS image_notices_queue ON image_notices(status,created_at);
+CREATE INDEX IF NOT EXISTS image_notices_email ON image_notices(email,created_at);

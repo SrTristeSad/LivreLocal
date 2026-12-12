@@ -1,3 +1,5 @@
+import {IMAGE_POLICY_VERSION} from '../shared/image-policy.mjs';
+import {submitImageNotice,listImageNotices,reviewImageNotice} from './image-rights.mjs';
 import {createAsyncCommunityRepository} from './community-repository.mjs';
 import {createAsyncConversationRepository} from './conversation-repository.mjs';
 import {createAsyncDeviceRepository} from './device-repository.mjs';
@@ -35,7 +37,7 @@ function cookieToken(req) {
   const value=pairs[0].slice(name.length+1);
   return /^[a-f0-9]{64}$/.test(value)?value:undefined;
 }
-export function makeApi(db, {clock=Date.now,presence,messageQueue,sealedQueue,adapter,authLimit}={}) {
+export function makeApi(db, {clock=Date.now,presence,messageQueue,sealedQueue,adapter,authLimit,imageNoticeLimit}={}) {
   const authRepository=createAsyncAuthRepository(adapter);
   const listings=createAsyncListingRepository(adapter);
   let activeAuth = 0;
@@ -81,6 +83,19 @@ export function makeApi(db, {clock=Date.now,presence,messageQueue,sealedQueue,ad
         const origin = req.headers.origin;
         const expected = req.llAccess.origin;
         if (origin !== expected) throw fail(403,'Origem não permitida.');
+      }
+      if(path==='/api/image-notices'&&method==='POST'){
+        await imageNoticeLimit(req.llAccess.address);
+        return json(res,201,await submitImageNotice(adapter,await body(req,8192),clock()));
+      }
+      if(path==='/api/admin/image-notices'&&method==='GET'){
+        const user=await requireModerator(req,now);
+        return json(res,200,{items:await listImageNotices(adapter,{id:user.id,hash:sha(cookieToken(req)),clock})});
+      }
+      const imageReview=path.match(/^\/api\/admin\/image-notices\/([a-f0-9-]{36})$/);
+      if(imageReview&&method==='POST'){
+        const user=await requireModerator(req,now),input=await body(req,1024);
+        return json(res,200,await reviewImageNotice(adapter,{id:user.id,hash:sha(cookieToken(req)),clock},imageReview[1],input.decision,clock()));
       }
       if(path==='/api/admin/private-reports'||path.startsWith('/api/admin/private-reports/')||/^\/api\/conversations\/[a-f0-9-]{36}\/(?:block|report)$/.test(path))return await privateSafety(req,res,path);
       if(path==='/api/conversations/sealed-inbox'||/^\/api\/conversations\/[a-f0-9-]{36}\/sealed(?:\/(?:consent|messages|ack|receipts))?$/.test(path))return await sealed(req,res,path);
@@ -223,11 +238,12 @@ export function makeApi(db, {clock=Date.now,presence,messageQueue,sealedQueue,ad
         if(!title||!description||!city||!new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ')).has(state)||![6,24,72,168].includes(hours)) throw fail(400,'Dados do anúncio inválidos.');
         const exists=await listings.active(user.id,now);
         if(exists)throw fail(409,'Já existe um anúncio ativo nesta conta.');
+        if(input.photo!=null&&input.photo_policy!==IMAGE_POLICY_VERSION)throw fail(400,'Confirme a política de direitos de imagem antes de enviar a foto.');
         const photo=input.photo===undefined||input.photo===null?null:await normalizePhoto(input.photo);
         const createdAt=clock();const currentUser=await requireAccount(req,createdAt);
         if(currentUser.id!==user.id)throw fail(401,'Sessão alterada.');
         const id=randomUUID();const expires=createdAt+hours*3600000;
-        const result=await listings.create({id,user:user.id,category:input.category,title,description,state,city,now:createdAt,expires,photo});
+        const result=await listings.create({id,user:user.id,category:input.category,title,description,state,city,now:createdAt,expires,photo,photoPolicy:photo?IMAGE_POLICY_VERSION:null});
         return json(res,201,result);
         }finally{activeUploads--;}
       }

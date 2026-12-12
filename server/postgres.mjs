@@ -1,6 +1,6 @@
 import pg from 'pg';
 import {readFile} from 'node:fs/promises';
-export const TABLES=["installation","accounts","account_names","sessions","session_devices","session_keys","session_key_challenges","listings","listing_photos","blocks","listing_reports","report_photos","community_entries","community_likes","community_reports","conversations","sealed_consents","sealed_message_ids","private_reports","moderators","moderation_events"];
+export const TABLES=["installation","accounts","account_names","sessions","session_devices","session_keys","session_key_challenges","listings","listing_photos","blocks","listing_reports","report_photos","community_entries","community_likes","community_reports","conversations","sealed_consents","sealed_message_ids","private_reports","moderators","moderation_events","image_notices"];
 export async function connectPostgres(url){
  if(!/^postgres(?:ql)?:\/\//.test(url||''))throw Error('Defina DATABASE_URL com uma URL PostgreSQL.');
  const client=new pg.Client({connectionString:url,connectionTimeoutMillis:4000,statement_timeout:30000,query_timeout:35000});

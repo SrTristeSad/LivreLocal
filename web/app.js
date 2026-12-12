@@ -1,3 +1,4 @@
+import {IMAGE_POLICY_VERSION,IMAGE_DECLARATION,IMAGE_RULES} from '/image-policy.js';
 import {packSealedContent,unpackSealedContent,validateSealedMedia,MAX_SEALED_PHOTO} from '/sealed-content.js';
 import {saveEnvelope,readEnvelopes,pruneEnvelopes,markAccepted,applySealedReceipts,clearSealedRoom,deleteSealedMessage} from '/sealed-storage.js';
 import {verifyPeerKey,sealMessage,openMessage,openSentMessage} from '/message-crypto.js';
@@ -152,6 +153,7 @@ function listingCard(item,own=false,publicCard=false){
  card.append(el('p',statusLabels[item.presence],'presence-label'));
  }
  if(own)card.append(el('p',({pending:'Aguardando moderação',approved:'Aprovado',rejected:'Rejeitado'})[item.moderation]||'Estado desconhecido'));
+ if(publicCard&&item.has_photo)card.append(link('Solicitar retirada de imagem','#direitos-imagem/'+item.id));
  if(publicCard&&account&&!item.own){
   const controls=el('div',undefined,'toolbar');
   const invite=button(item.presence==='busy'?'Indisponível':'Conversar',async()=>{
@@ -168,6 +170,51 @@ function listingCard(item,own=false,publicCard=false){
   card.append(controls);
  }
  return card;
+}
+const imageReasons=[['unauthorized','Uso de imagem sem autorização'],['impersonation','Identidade falsa'],['intimate','Imagem íntima sem consentimento'],['minor','Imagem de menor de idade'],['copyright','Direitos autorais'],['other','Outro uso indevido']];
+function imagePolicy(){
+ const section=el('section',undefined,'panel form');
+ section.append(el('h1','Política de direitos de imagem'),el('small','Versão '+IMAGE_POLICY_VERSION));
+ const rules=el('ul');
+ for(const rule of IMAGE_RULES)rules.append(el('li',rule));
+ section.append(rules,link('Solicitar retirada de imagem','#direitos-imagem','primary'));
+ app.append(section);
+}
+function imageNotice(reference=''){
+ const form=el('form',undefined,'panel form'),email=input('email',254),ref=input('text',200),role=select([['self','Sou a pessoa retratada ou titular do direito'],['representative','Represento a pessoa ou titular'],['other','Estou comunicando uma possível violação']],'Legitimidade'),reason=select(imageReasons,'Motivo'),detail=el('textarea'),confirmNotice=el('input');
+ ref.value=reference;ref.placeholder='ID do anúncio ou referência da mensagem';
+ detail.required=true;detail.minLength=10;detail.maxLength=1500;detail.rows=5;
+ confirmNotice.type='checkbox';confirmNotice.required=true;
+ form.append(el('h1','Solicitar retirada de imagem'),el('p','Não é necessário ter conta no LivreLocal. Informe uma referência que permita localizar o conteúdo e explicar por que o uso é irregular. Não envie fotos íntimas, documentos ou outros dados sensíveis.'),field('E-mail para retorno',email),field('Referência do conteúdo',ref),field('Sua relação com a imagem',role),field('Motivo',reason),field('Descrição do pedido',detail),field('Confirmo que apresento este pedido de boa-fé e que os dados fornecidos podem ser utilizados na análise.',confirmNotice),link('Leia a política de direitos de imagem','#politica-imagem'));
+ formButton(form,'Enviar solicitação',async()=>{
+  const result=await api('/image-notices',{method:'POST',data:{email:email.value,reference:ref.value,role:role.value,reason:reason.value,detail:detail.value,confirm:confirmNotice.checked}});
+  form.replaceChildren(el('h1','Solicitação recebida'),el('p','Protocolo: '+result.id),el('small','Guarde este protocolo. A análise é feita pela equipe; o envio não comprova a violação nem garante remoção imediata.'),link('Voltar ao início','#inicio'));
+ },status());app.append(form);
+}
+async function imageNotices(current){
+ if(!account?.moderator)return gate();
+ app.append(el('h1','Direitos de imagem — solicitações'),el('p','Verifique a legitimidade, a referência e o risco do pedido. Priorize imagens íntimas sem consentimento e imagens de menores. Não copie nem redistribua o material. Contato e relato são privados.'));
+ try{
+  const {items}=await api('/admin/image-notices');if(current!==revision)return;
+  if(!items.length)app.append(el('p','Nenhuma solicitação pendente.'));
+  for(const item of items){
+   const card=el('article',undefined,'panel form'),feedback=status();
+   card.append(el('h2',imageReasons.find(x=>x[0]===item.reason)?.[1]||item.reason),el('small','Protocolo: '+item.id+' · '+new Date(item.created_at).toLocaleString('pt-BR')),el('p','Contato: '+item.email),el('p','Referência: '+item.reference),el('p','Legitimidade declarada: '+({self:'Titular',representative:'Representante',other:'Terceiro'}[item.claimant_role]||item.claimant_role)),el('p',item.detail));
+   if(item.listing_id){
+    const preview=button('Consultar foto do anúncio',()=>{const a=el('img');a.alt='Foto em análise';a.src='/api/listings/'+encodeURIComponent(item.listing_id)+'/photo';a.style.maxWidth='100%';a.onerror=()=>{a.remove();feedback.textContent='Foto não disponível.';};card.append(a);preview.disabled=true;});
+    card.append(preview);
+   }
+   const controls=el('div',undefined,'toolbar');
+   const decisions=[...(item.listing_id?[['removed','Retirar anúncio e foto']]:[]),['reviewed','Concluir análise manual'],['dismissed','Indeferir']];
+   for(const [decision,label] of decisions)controls.append(button(label,async()=>{
+    if(!confirm('Registrar esta decisão? Contate as partes conforme o procedimento de moderação.'))return;
+    for(const b of controls.children)b.disabled=true;
+    try{await api('/admin/image-notices/'+item.id,{method:'POST',data:{decision}});if(current===revision)render();}
+    catch(error){feedback.textContent=error.message;for(const b of controls.children)b.disabled=false;}
+   }));
+   card.append(controls,feedback);app.append(card);
+  }
+ }catch(error){if(current===revision)app.append(el('p',error.message));}
 }
 const reasons=[['spam','Spam ou golpe'],['harassment','Assédio ou ameaça'],['impersonation','Perfil falso'],['minor','Suspeita de menor de idade'],['nonconsensual','Imagem sem consentimento'],['other','Outro motivo']];
 function reportForm(id){
@@ -296,7 +343,7 @@ async function myAccount(current){
 }
 async function moderation(current){
  if(!account?.moderator){app.append(el('p','Acesso administrativo negado.'));return;}
- app.append(link('Denúncias privadas','#denuncias-privadas'),el('span',' · '),link('Moderação do mural','#moderacao-mural'),el('span',' · '),link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
+ app.append(link('Direitos de imagem','#moderacao-imagens'),el('span',' · '),link('Denúncias privadas','#denuncias-privadas'),el('span',' · '),link('Moderação do mural','#moderacao-mural'),el('span',' · '),link('Denúncias pendentes','#denuncias'),el('h1','Moderação de anúncios'),el('small','Revise os anúncios pendentes. Anúncios próprios não podem ser aprovados nesta conta.'));
  const grid=el('section',undefined,'cards');app.append(grid);
  try{
   const {items}=await api('/admin/listings');if(current!==revision)return;
@@ -333,9 +380,11 @@ function createListing(categoryId){
  const title=input('text',100),city=input('text',100),desc=el('textarea');desc.maxLength=1000;desc.required=true;desc.rows=5;
  const state=select([['','Selecione'],...ufs],'Estado');state.required=true;
  const photo=el('input');photo.type='file';photo.accept='image/jpeg,image/png,image/webp';
+ const photoAgreement=el('input');photoAgreement.type='checkbox';
+ photo.addEventListener('change',()=>{photoAgreement.checked=false;photoAgreement.required=!!photo.files[0];});
  const hours=select([[6,'6 horas'],[24,'24 horas'],[72,'3 dias'],[168,'7 dias']],'Validade');hours.value='24';
- form.append(el('h1','Criar anúncio'),field('Categoria',category),field('Título',title),field('Estado',state),field('Cidade',city),field('Descrição',desc),field('Foto opcional (até 2 MB)',photo),field('Validade',hours),el('small','Envie somente imagens autorizadas, sem nudez ou conteúdo sexual. A foto e o anúncio serão revisados antes de aparecerem publicamente.'));
- formButton(form,'Enviar para análise',async()=>{await api('/listings',{method:'POST',data:{category:category.value,title:title.value,description:desc.value,state:state.value,city:city.value,hours:Number(hours.value),photo:await readPhoto(photo.files[0])}});location.hash='conta';},status());app.append(form);
+ form.append(el('h1','Criar anúncio'),field('Categoria',category),field('Título',title),field('Estado',state),field('Cidade',city),field('Descrição',desc),field('Foto opcional (até 2 MB)',photo),field(IMAGE_DECLARATION,photoAgreement),link('Política de direitos de imagem','#politica-imagem'),field('Validade',hours),el('small','Envie somente imagens autorizadas, sem nudez ou conteúdo sexual. A foto e o anúncio serão revisados antes de aparecerem publicamente.'));
+ formButton(form,'Enviar para análise',async()=>{await api('/listings',{method:'POST',data:{category:category.value,title:title.value,description:desc.value,state:state.value,city:city.value,hours:Number(hours.value),photo:await readPhoto(photo.files[0]),photo_policy:photo.files[0]&&photoAgreement.checked?IMAGE_POLICY_VERSION:undefined}});location.hash='conta';},status());app.append(form);
 }
 async function classifieds(category,current){
  if(!enabled.has(category.id)){app.append(el('p','Categoria em desenvolvimento. A publicação estará disponível após a integração dos controles de segurança e maioridade.'));return;}
@@ -769,10 +818,10 @@ async function chatScreen(id,current){
  }
  file.onchange=async()=>{
   const selected=file.files?.[0];file.value='';if(!selected||!active())return;
-  if(!confirm('Enviar esta foto? Envie apenas imagens autorizadas e sem conteúdo sexual.'))return;
+  if(!confirm(IMAGE_DECLARATION+' Não envie nudez ou conteúdo sexual.'))return;
   if(sending||clearing||busy||chat?.status!=='accepted')return;
   sending=true;syncControls();
-  try{const photo=await prepareChatPhoto(selected);await sendContent({kind:'photo',photo},true);}
+  try{const photo=await prepareChatPhoto(selected);await sendContent({kind:'photo',photo,photo_policy:IMAGE_POLICY_VERSION},true);}
   catch(error){feedback.textContent=error.message;}
   finally{sending=false;if(active())syncControls();}
  };
@@ -833,7 +882,7 @@ async function chatScreen(id,current){
  }
  async function transmit(item){
   if(!active())return;
-  const result=await api(route+'/messages',{method:'POST',data:{id:item.id,kind:item.kind||'text',text:item.text,photo:item.photo,sticker:item.sticker,audio:item.audio,reply_to:item.reply_to,forwarded:item.forwarded}});
+  const result=await api(route+'/messages',{method:'POST',data:{id:item.id,kind:item.kind||'text',text:item.text,photo:item.photo,photo_policy:item.photo_policy,sticker:item.sticker,audio:item.audio,reply_to:item.reply_to,forwarded:item.forwarded}});
   await saveLocal([{...item,...(result.photo?{photo:result.photo}:{}),status:'queued',created_at:result.created_at}]);
  }
  async function refresh(){
@@ -1005,7 +1054,7 @@ async function sealedChatScreen(id,current){
     const content=await validateSealedMedia(unpackSealedContent(packSealedContent({kind:'photo',photo})));
     if(!visible()||epoch!==mediaEpoch)return;
     const img=el('img');img.alt='Prévia da foto';img.src='data:image/jpeg;base64,'+content.photo;
-    mediaPanel.append(img,el('small','Envie somente imagens autorizadas e adequadas às regras da plataforma.'),button('Enviar foto cifrada',()=>{if(working||!visible()||composer.hidden)return;cancelMedia();sendContent(content);}),button('Descartar',cancelMedia));
+    mediaPanel.append(img,el('small','Envie somente imagens autorizadas e adequadas às regras da plataforma.'),button('Enviar foto cifrada',()=>{if(working||!visible()||composer.hidden)return;if(!confirm(IMAGE_DECLARATION+' Não envie nudez ou conteúdo sexual.'))return;cancelMedia();sendContent(content);}),button('Descartar',cancelMedia));
    }catch(e){if(visible()&&epoch===mediaEpoch){cancelMedia();notice.textContent=e.message;}}
   };
   async function recordVoice(){
@@ -1253,6 +1302,9 @@ function render(){
  app.classList.toggle('messaging-page',messaging);
  if(!messaging)app.append(link('‹ Início','#inicio'));
  if(['entrar','cadastro'].includes(route)){auth(route);return;}
+ if(route==='politica-imagem'){imagePolicy();return;}
+ if(route==='direitos-imagem'||/^direitos-imagem\/[a-f0-9-]{36}$/.test(route)){imageNotice(route.split('/')[1]||'');return;}
+ if(route==='moderacao-imagens'){imageNotices(current);return;}
  if(route==='conta'){myAccount(current);return;}
  if(route==='dispositivos'){connectedDevices(current);return;}
  if(route==='historico-chat'){chatArchive(current);return;}
