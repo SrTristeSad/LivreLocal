@@ -6,7 +6,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -38,7 +38,7 @@ jobs:
       DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_native_test
       REDIS_URL: redis://127.0.0.1:6379/0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -71,7 +71,7 @@ jobs:
       REDIS_URL: redis://127.0.0.1:6379/0
       LL_TEST_NATIVE_DISPOSABLE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Preparar ambiente Linux descartavel
         run: |
           set -euo pipefail
@@ -93,7 +93,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -163,7 +163,7 @@ jobs:
       DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_test
       REDIS_URL: redis://127.0.0.1:6379/0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -193,7 +193,7 @@ jobs:
       DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_runtime_test
       REDIS_URL: redis://127.0.0.1:6379/0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -228,7 +228,7 @@ jobs:
       LL_TEST_DISPOSABLE_POSTGRES: '1'
       DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_backup_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
