@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Comandos nativos. Use aaPanel, systemd, OpenRC ou outro supervisor para gerenciar o processo.
+# Comandos nativos. Use aaPanel ou systemd para gerenciar o processo.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
@@ -26,6 +26,6 @@ case "${1:-}" in
     ;;
   *)
     echo "Uso: bash gerenciar.sh chave|moderador|status|backup|seguranca"
-    echo "Inicie, pare ou reinicie o processo pelo aaPanel, systemd, OpenRC ou outro supervisor (ou Ctrl+C no terminal)."
+    echo "Inicie, pare ou reinicie o processo pelo aaPanel ou systemd (ou Ctrl+C no terminal)."
     exit 1 ;;
 esac

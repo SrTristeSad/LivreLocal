@@ -1,7 +1,7 @@
 [Unit]
 Description=LivreLocal (instalacao privada)
 Wants=network-online.target
-After=network-online.target postgresql.service redis-server.service redis.service
+After=network-online.target postgresql.service redis-server.service
 
 [Service]
 Type=simple

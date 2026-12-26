@@ -1,5 +1,7 @@
 # LivreLocal — instalação nativa no aaPanel
 
+A opção aaPanel é independente da instalação direta em VPS. Para o sistema do painel, recomendamos Debian ou Ubuntu Server LTS.
+
 Requisitos: Node.js 22.13+, PostgreSQL e Redis. Instale os três pelo aaPanel ou pelo sistema operacional. Use um usuário dedicado sem privilégios, um diretório privado e serviços de banco restritos à interface local. Não há instalação por container.
 
 Crie um banco e usuário exclusivos no PostgreSQL e configure Redis autenticado. Configure DATABASE_URL, REDIS_URL e PORT no ambiente privado ou, preferencialmente, em um arquivo `.env` no diretório do projeto (copie `.env.example` para `.env` somente se ainda não existir e execute `chmod 600 .env`). Edite os valores em privado. O Node interpreta o arquivo sem executar código shell; variáveis do painel prevalecem sobre o arquivo. Não defina valores conflitantes entre painel e terminal. Use o mesmo usuário dedicado e o mesmo Node.js nos dois. Veja [configuração dos serviços](POSTGRES-REDIS.md).
@@ -26,7 +28,7 @@ O servidor escuta somente em loopback (127.0.0.1 ou ::1). Sem configurar o domí
 
 No diretório do projeto, como usuário dedicado e usando o mesmo Node.js do painel, execute `node -v`, `npm run services:check` e `bash gerenciar.sh status`. Confira as mensagens do gerenciador Node.js. O status verifica os serviços, mas não indica que a conta administrativa já foi criada. Não envie as URLs de conexão ou a chave de instalação em logs compartilhados.
 
-Para instalações sem aaPanel, consulte [VPS Linux sem painel](INSTALACAO-VPS.md). Não inicie dois processos para a mesma instalação.
+Para instalações sem aaPanel, consulte [VPS Debian ou Ubuntu Server LTS](INSTALACAO-VPS.md). Não inicie dois processos para a mesma instalação.
 
 ## Manutenção
 

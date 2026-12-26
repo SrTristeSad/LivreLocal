@@ -2,19 +2,20 @@
 # Apenas para CI: use PostgreSQL e Redis descartaveis.
 set -euo pipefail
 mode="${1:?modo de teste obrigatorio}"
-[[ "$mode" == vps || "$mode" == aapanel ]]
+[[ "$mode" == vps || "$mode" == aapanel || "$mode" == debian || "$mode" == ubuntu ]]
 [[ "${LL_TEST_NATIVE_DISPOSABLE:-}" == 1 ]] || { echo "Use somente bancos descartaveis de CI." >&2; exit 1; }
 export PORT=3080
-if [[ "$mode" == vps ]]; then export PORT=3081; fi
+if [[ "$mode" != aapanel ]]; then export PORT=3081; fi
 export LL_INSTALL_KEY_PATH="$RUNNER_TEMP/ll-native-smoke/postgres.install-key"
 mkdir -p "$(dirname "$LL_INSTALL_KEY_PATH")"
 export TEST_PORT="$PORT"
-if [[ "$mode" == vps ]]; then
+if [[ "$mode" != aapanel ]]; then
   umask 077
   printf 'DATABASE_URL=%s\nREDIS_URL=%s\nPORT=%s\nLL_INSTALL_KEY_PATH=%s\n' "$DATABASE_URL" "$REDIS_URL" "$PORT" "$LL_INSTALL_KEY_PATH" > .env
   unset DATABASE_URL REDIS_URL PORT LL_INSTALL_KEY_PATH
 fi
-bash instalar.sh --check-platform
+bash instalar.sh "--$mode" --check-platform
+if [[ "$mode" != aapanel ]]; then bash instalar.sh --vps --check-platform; fi
 bash instalar.sh "--$mode" --prepare-only
 start() {
   bash iniciar.sh >"$RUNNER_TEMP/ll-native.log" 2>&1 &

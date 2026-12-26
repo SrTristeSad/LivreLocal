@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [aapanel, vps]
+        mode: [aapanel, ubuntu]
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -42,22 +42,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh && bash -n scripts/native-install-smoke.sh && sh -n deploy/openrc/livrelocal
+      - run: bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh && bash -n scripts/native-install-smoke.sh
       - run: bash scripts/native-install-smoke.sh "${{ matrix.mode }}"
         env:
           LL_TEST_NATIVE_DISPOSABLE: '1'
-  linux-distros:
-    # Containers descartáveis APENAS no CI; nenhuma dependência Docker na VPS.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - distro: debian
-            image: node:22-bookworm
-          - distro: alpine
-            image: node:22-alpine
-          - distro: fedora
-            image: registry.fedoraproject.org/fedora:43
+  debian-native:
+    # Container descartável APENAS no CI; nenhuma dependência Docker na VPS.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -84,14 +74,7 @@ jobs:
       - name: Preparar ambiente Linux descartavel
         run: |
           set -euo pipefail
-          docker run -d --name ll-native --network host "${{ matrix.image }}" sleep 3600
-          case "${{ matrix.distro }}" in
-            alpine) docker exec ll-native apk add --no-cache bash ;;
-            fedora)
-              docker exec ll-native dnf -y install nodejs npm shadow-utils
-              docker exec ll-native useradd -m node
-              ;;
-          esac
+          docker run -d --name ll-native --network host node:22-bookworm sleep 3600
           docker exec ll-native mkdir -p /work
           docker cp "$GITHUB_WORKSPACE/." ll-native:/work
           docker exec ll-native chown -R node:node /work
@@ -100,7 +83,7 @@ jobs:
           docker exec --user node --workdir /work \
             --env HOME=/home/node --env RUNNER_TEMP=/tmp \
             --env DATABASE_URL --env REDIS_URL --env LL_TEST_NATIVE_DISPOSABLE \
-            ll-native bash scripts/native-install-smoke.sh vps
+            ll-native bash scripts/native-install-smoke.sh debian
       - name: Remover ambiente de teste
         if: always()
         run: docker rm -f ll-native || true
