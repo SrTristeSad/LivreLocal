@@ -14,6 +14,10 @@ jobs:
       - run: node --check web/app.js && node --check web/chat-storage.js && node --check web/stickers.js && node --check web/voice.js && node --check web/voice-worklet.js && node --check web/device-keys.js && node --check web/key-protocol.js && node --check web/message-crypto.js && node --check web/peer-trust.js && node --check web/sealed-storage.js && node --check web/sealed-content.js && node --check web/install.js
       - run: npm test
   native-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [aapanel, vps]
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -39,12 +43,19 @@ jobs:
         with:
           node-version: '22'
       - run: bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh
-      - run: bash instalar.sh --prepare-only
       - run: |
           set -euo pipefail
           export PORT=3080
+          if [[ "${{ matrix.mode }}" == vps ]]; then export PORT=3081; fi
           export LL_INSTALL_KEY_PATH="$RUNNER_TEMP/ll-native-smoke/postgres.install-key"
           mkdir -p "$(dirname "$LL_INSTALL_KEY_PATH")"
+          export TEST_PORT="$PORT"
+          if [[ "${{ matrix.mode }}" == vps ]]; then
+            umask 077
+            printf 'DATABASE_URL=%s\nREDIS_URL=%s\nPORT=%s\nLL_INSTALL_KEY_PATH=%s\n' "$DATABASE_URL" "$REDIS_URL" "$PORT" "$LL_INSTALL_KEY_PATH" > .env
+            unset DATABASE_URL REDIS_URL PORT LL_INSTALL_KEY_PATH
+          fi
+          bash instalar.sh --${{ matrix.mode }} --prepare-only
           start() {
             bash iniciar.sh >"$RUNNER_TEMP/ll-native.log" 2>&1 &
             pid=$!
@@ -61,7 +72,7 @@ jobs:
           export TEST_SETUP_KEY="$(bash gerenciar.sh chave 2>/dev/null)"
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          const base='http://127.0.0.1:'+process.env.PORT;
+          const base='http://127.0.0.1:'+process.env.TEST_PORT;
           const r=await fetch(base+'/api/install',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({key:process.env.TEST_SETUP_KEY.trim().split('\n').at(-1),name:'Native Admin',email:'native@example.test',password:'native-test-password'})});
           assert.equal(r.status,201);
           JS
@@ -72,7 +83,7 @@ jobs:
           start
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          const base='http://127.0.0.1:'+process.env.PORT;
+          const base='http://127.0.0.1:'+process.env.TEST_PORT;
           const r=await fetch(base+'/api/auth/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'native@example.test',password:'native-test-password'})});
           assert.equal(r.status,200);
           assert.equal((await r.json()).moderator,true);

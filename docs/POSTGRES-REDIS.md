@@ -6,7 +6,7 @@ O servidor e o instalador web utilizam exclusivamente PostgreSQL para dados pers
 
 Instale PostgreSQL e Redis no aaPanel ou no sistema. Restrinja a rede e use credenciais exclusivas. O usuário PostgreSQL precisa poder criar o esquema livrelocal e operar suas tabelas. Configure Redis autenticado, preferencialmente dedicado à presença temporária. Para evitar gravação dessa presença em disco, desative a persistência na instância dedicada, conforme a política de retenção.
 
-Defina as variáveis no ambiente privado do processo e do terminal administrativo:
+Defina as variáveis no ambiente privado do processo e do terminal administrativo, ou no arquivo `.env` privado (permissão 600) na raiz do projeto. Os comandos nativos leem esse arquivo; variáveis já presentes no ambiente prevalecem. Não utilize `source .env`.
 
 ```sh
 DATABASE_URL=postgresql://USUARIO:SENHA@127.0.0.1:5432/livrelocal

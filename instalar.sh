@@ -3,10 +3,16 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 umask 077
-if [[ $# -gt 1 ]] || [[ $# -eq 1 && "$1" != "--prepare-only" ]]; then
-  echo "Uso: bash instalar.sh [--prepare-only]" >&2
-  exit 1
-fi
+mode=aapanel
+prepare=false
+for arg in "$@"; do
+  case "$arg" in
+    --aapanel) mode=aapanel ;;
+    --vps) mode=vps ;;
+    --prepare-only) prepare=true ;;
+    *) echo "Uso: bash instalar.sh [--aapanel|--vps] [--prepare-only]" >&2; exit 1 ;;
+  esac
+done
 if [[ "$(id -u)" == 0 ]]; then
   echo "Execute como usuario dedicado sem privilegios (por exemplo, o usuario do projeto aaPanel), nao como root." >&2
   exit 1
@@ -19,14 +25,23 @@ if ! node -e "const [a,b]=process.versions.node.split('.').map(Number);process.e
   echo "Node.js 22.13 ou superior necessario." >&2
   exit 1
 fi
+# O arquivo .env é interpretado pelo Node, nunca executado como código shell.
+if ! node --env-file-if-exists=.env --input-type=module -e "import {requireServices} from './server/runtime-config.mjs';try{requireServices()}catch(e){console.error(e.message);process.exitCode=1}"; then
+  echo "Configure as variaveis no ambiente ou em .env privado (veja .env.example)." >&2
+  exit 1
+fi
 mkdir -p data
 chmod 700 data
 npm install --omit=dev --no-audit --no-fund
 node --input-type=module -e "import sharp from 'sharp';import pg from 'pg';import Redis from 'ioredis';console.log('Dependencias disponiveis.')"
 npm run services:check
 echo "Dependencias preparadas."
-echo "No aaPanel, use o comando npm run start:server e configure a porta 3080."
+if [[ "$mode" == aapanel ]]; then
+  echo "No aaPanel, use npm run start:server com a porta configurada (padrao 3080)."
+else
+  echo "Para iniciar automaticamente na VPS, siga docs/INSTALACAO-VPS.md (systemd)."
+fi
 echo "Com o servidor iniciado, consulte a chave: bash gerenciar.sh chave"
-if [[ $# -eq 1 ]]; then exit 0; fi
-echo "Iniciando em primeiro plano. Para manter o processo ativo, use o gerenciador Node.js do aaPanel."
+if [[ "$prepare" == true ]]; then exit 0; fi
+echo "Iniciando em primeiro plano. Para manter o processo ativo, use aaPanel ou systemd, nao ambos."
 exec bash iniciar.sh
