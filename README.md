@@ -7,9 +7,9 @@ Plataforma de classificados, comunidade e conversas privadas. Alfa de testes pri
 Requisitos: Node.js 22.13+, PostgreSQL e Redis. PostgreSQL é o único banco operacional; Redis é obrigatório para presença. Configure os serviços e as credenciais privadas no arquivo `.env` (modo 600) ou no ambiente do processo. Existem dois modos de instalação nativa:
 
 - **aaPanel:** `bash instalar.sh --aapanel --prepare-only`; inicie pelo gerenciador Node.js com `npm run start:server`. [Guia aaPanel](docs/INSTALACAO.md).
-- **VPS sem painel:** `bash instalar.sh --vps --prepare-only`; use o serviço systemd fornecido. [Guia VPS Debian](docs/INSTALACAO-VPS.md).
+- **VPS sem painel:** `bash instalar.sh --vps --prepare-only`; use systemd, OpenRC ou o supervisor do seu Linux. [Guia VPS Linux](docs/INSTALACAO-VPS.md).
 
-Não execute ambos os gerenciadores simultaneamente. Ambos usam PostgreSQL e Redis existentes e preservam o assistente privado.
+O modo VPS não depende de uma distribuição ou de um gerenciador de pacotes específicos. Execute `bash instalar.sh --check-platform` para diagnosticar o ambiente. Não execute dois gerenciadores simultaneamente. Ambos os modos usam PostgreSQL e Redis existentes e preservam o assistente privado.
 
 Consulte [o manual de instalação](docs/INSTALACAO.md) e [PostgreSQL + Redis](docs/POSTGRES-REDIS.md). O assistente /install configura a primeira conta administrativa. Acesso privado por túnel SSH. Para homologação por domínio HTTPS, consulte [o guia de proxy reverso](docs/HTTPS-AAPANEL.md). O domínio é opcional, desativado por padrão e exige configuração manual.
 

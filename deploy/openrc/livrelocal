@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+description="LivreLocal (instalacao privada)"
+supervisor="supervise-daemon"
+command="/bin/bash"
+command_args="/opt/livrelocal/iniciar.sh"
+command_user="livrelocal:livrelocal"
+directory="/opt/livrelocal"
+respawn_delay=5
+respawn_max=5
+respawn_period=60
+umask=0077
+export PATH="/usr/local/bin:/usr/bin:/bin"
+
+depend() {
+    need net
+    after postgresql redis
+}

@@ -42,53 +42,68 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh
-      - run: |
+      - run: bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh && bash -n scripts/native-install-smoke.sh && sh -n deploy/openrc/livrelocal
+      - run: bash scripts/native-install-smoke.sh "${{ matrix.mode }}"
+        env:
+          LL_TEST_NATIVE_DISPOSABLE: '1'
+  linux-distros:
+    # Containers descartáveis APENAS no CI; nenhuma dependência Docker na VPS.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            image: node:22-bookworm
+          - distro: alpine
+            image: node:22-alpine
+          - distro: fedora
+            image: registry.fedoraproject.org/fedora:43
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: livrelocal
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: livrelocal_native_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U livrelocal -d livrelocal_native_test" --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgresql://livrelocal:test-only-password@127.0.0.1:5432/livrelocal_native_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+      LL_TEST_NATIVE_DISPOSABLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar ambiente Linux descartavel
+        run: |
           set -euo pipefail
-          export PORT=3080
-          if [[ "${{ matrix.mode }}" == vps ]]; then export PORT=3081; fi
-          export LL_INSTALL_KEY_PATH="$RUNNER_TEMP/ll-native-smoke/postgres.install-key"
-          mkdir -p "$(dirname "$LL_INSTALL_KEY_PATH")"
-          export TEST_PORT="$PORT"
-          if [[ "${{ matrix.mode }}" == vps ]]; then
-            umask 077
-            printf 'DATABASE_URL=%s\nREDIS_URL=%s\nPORT=%s\nLL_INSTALL_KEY_PATH=%s\n' "$DATABASE_URL" "$REDIS_URL" "$PORT" "$LL_INSTALL_KEY_PATH" > .env
-            unset DATABASE_URL REDIS_URL PORT LL_INSTALL_KEY_PATH
-          fi
-          bash instalar.sh --${{ matrix.mode }} --prepare-only
-          start() {
-            bash iniciar.sh >"$RUNNER_TEMP/ll-native.log" 2>&1 &
-            pid=$!
-            for n in $(seq 1 40); do
-              if bash gerenciar.sh status >/dev/null 2>&1; then return; fi
-              if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/ll-native.log"; return 1; fi
-              sleep 0.5
-            done
-            cat "$RUNNER_TEMP/ll-native.log"
-            return 1
-          }
-          trap 'if [[ -n "${pid:-}" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi' EXIT
-          start
-          export TEST_SETUP_KEY="$(bash gerenciar.sh chave 2>/dev/null)"
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          const base='http://127.0.0.1:'+process.env.TEST_PORT;
-          const r=await fetch(base+'/api/install',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({key:process.env.TEST_SETUP_KEY.trim().split('\n').at(-1),name:'Native Admin',email:'native@example.test',password:'native-test-password'})});
-          assert.equal(r.status,201);
-          JS
-          unset TEST_SETUP_KEY
-          kill "$pid"
-          wait "$pid"
-          pid=
-          start
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          const base='http://127.0.0.1:'+process.env.TEST_PORT;
-          const r=await fetch(base+'/api/auth/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'native@example.test',password:'native-test-password'})});
-          assert.equal(r.status,200);
-          assert.equal((await r.json()).moderator,true);
-          assert.equal((await fetch(base+'/api/install').then(r=>r.json())).required,false);
-          JS
+          docker run -d --name ll-native --network host "${{ matrix.image }}" sleep 3600
+          case "${{ matrix.distro }}" in
+            alpine) docker exec ll-native apk add --no-cache bash ;;
+            fedora)
+              docker exec ll-native dnf -y install nodejs npm shadow-utils
+              docker exec ll-native useradd -m node
+              ;;
+          esac
+          docker exec ll-native mkdir -p /work
+          docker cp "$GITHUB_WORKSPACE/." ll-native:/work
+          docker exec ll-native chown -R node:node /work
+      - name: Instalar, criar administrador, reiniciar e testar login
+        run: |
+          docker exec --user node --workdir /work \
+            --env HOME=/home/node --env RUNNER_TEMP=/tmp \
+            --env DATABASE_URL --env REDIS_URL --env LL_TEST_NATIVE_DISPOSABLE \
+            ll-native bash scripts/native-install-smoke.sh vps
+      - name: Remover ambiente de teste
+        if: always()
+        run: docker rm -f ll-native || true
   services-smoke:
     runs-on: ubuntu-24.04
     services:

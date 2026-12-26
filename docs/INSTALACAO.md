@@ -26,7 +26,7 @@ O servidor escuta somente em loopback (127.0.0.1 ou ::1). Sem configurar o domí
 
 No diretório do projeto, como usuário dedicado e usando o mesmo Node.js do painel, execute `node -v`, `npm run services:check` e `bash gerenciar.sh status`. Confira as mensagens do gerenciador Node.js. O status verifica os serviços, mas não indica que a conta administrativa já foi criada. Não envie as URLs de conexão ou a chave de instalação em logs compartilhados.
 
-Para instalações sem aaPanel, consulte [VPS Debian com systemd](INSTALACAO-VPS.md). Não inicie dois processos para a mesma instalação.
+Para instalações sem aaPanel, consulte [VPS Linux sem painel](INSTALACAO-VPS.md). Não inicie dois processos para a mesma instalação.
 
 ## Manutenção
 
