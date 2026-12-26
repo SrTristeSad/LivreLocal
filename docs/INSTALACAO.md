@@ -1,6 +1,6 @@
 # LivreLocal — instalação nativa no aaPanel
 
-A opção aaPanel é independente da instalação direta em VPS. Para o sistema do painel, recomendamos Debian ou Ubuntu Server LTS.
+A opção aaPanel é independente da instalação direta em VPS. Não execute o bootstrap administrativo instalar-vps.sh em servidor com aaPanel. Para o sistema do painel, recomendamos Debian ou Ubuntu Server LTS.
 
 Requisitos: Node.js 22.13+, PostgreSQL e Redis. Instale os três pelo aaPanel ou pelo sistema operacional. Use um usuário dedicado sem privilégios, um diretório privado e serviços de banco restritos à interface local. Não há instalação por container.
 

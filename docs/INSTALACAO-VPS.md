@@ -5,6 +5,50 @@ O serviço systemd incluído adota `/opt/livrelocal` e o usuário/grupo dedicado
 Se já houver uma instalação, preserve o diretório e a base existentes; adapte a unidade
 ao caminho real ou planeje uma migração com backup antes de mudar o caminho.
 
+## Instalação automática em VPS nova
+
+Opcional, para Debian e Ubuntu Server LTS com systemd, arquitetura x64 ou ARM64.
+Não execute em servidor com aaPanel ou instalação anterior do LivreLocal.
+
+```sh
+sudo apt update
+sudo apt install git
+git clone https://github.com/SrTristeSad/LivreLocal.git
+cd LivreLocal
+bash instalar-vps.sh --plan
+# Escolha o comando correspondente ao seu sistema:
+sudo bash instalar-vps.sh --debian --install
+# No Ubuntu Server, em vez do comando acima:
+sudo bash instalar-vps.sh --ubuntu --install
+```
+
+O bootstrap usa a revisão Git confirmada (HEAD), sem copiar arquivos não rastreados.
+Ele verifica conflitos com os caminhos, serviços e portas da aplicação; instala os
+pacotes APT ausentes, reutiliza um Node.js compatível ou baixa Node.js 22 oficial
+por HTTPS e confere SHA-256 contra a lista oficial. O runtime privado fica em
+/opt/livrelocal-node, sem substituir o Node do sistema. Essa conferência não
+substitui uma verificação independente de assinatura GPG.
+
+O processo cria a conta de sistema sem privilégios, uma role e banco exclusivos
+no PostgreSQL local (5432) e uma instância Redis autenticada e sem persistência,
+em 127.0.0.1:6380. Não altera a configuração ou as credenciais de bancos existentes.
+O pacote Redis pode disponibilizar também seu serviço padrão na porta 6379; ele
+não é usado pelo LivreLocal automático. Instala o aplicativo em /opt/livrelocal,
+grava as credenciais aleatórias no .env privado (600) e inicia os serviços via
+systemd. A primeira conta ainda precisa ser criada pelo assistente do passo 4.
+Não abre portas públicas, não configura proxy ou domínio.
+
+**Importante:** não é um atualizador nem uma ferramenta de migração. Se houver
+conflito, ou se uma falha deixar uma instalação parcial, não apague os serviços,
+dados ou diretórios para tentar novamente. Confira o erro e siga o procedimento
+manual abaixo. O script não executa rollback destrutivo. Em servidores com banco
+já existente, com porta diferente de 5432 ou configurações personalizadas, use
+a preparação manual. A unidade Redis dedicada registra mensagens no journal;
+consulte `sudo journalctl -u livrelocal-redis.service`.
+
+Os passos a seguir continuam sendo a alternativa manual (não repita após o
+bootstrap bem-sucedido).
+
 ## 1. Pré-requisitos
 
 - Debian ou Ubuntu Server LTS, com systemd, Bash, Git, Node.js 22.13+ e npm.

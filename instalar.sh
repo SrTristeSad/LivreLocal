@@ -2,6 +2,10 @@
 # Instalação nativa privada: Node.js, PostgreSQL e Redis, sem Docker.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
+# Runtime exclusivo criado pelo bootstrap de VPS; nao interfere no aaPanel.
+if [[ "$(pwd -P)" == /opt/livrelocal && -x /opt/livrelocal-node/bin/node ]]; then
+  export PATH="/opt/livrelocal-node/bin:$PATH"
+fi
 umask 077
 mode=aapanel
 prepare=false

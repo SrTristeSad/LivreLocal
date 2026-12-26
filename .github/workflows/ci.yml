@@ -42,7 +42,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh && bash -n scripts/native-install-smoke.sh
+      - run: bash -n instalar-vps.sh && bash -n instalar.sh && bash -n iniciar.sh && bash -n gerenciar.sh && bash -n scripts/native-install-smoke.sh
+      - run: bash instalar-vps.sh --ubuntu --plan
       - run: bash scripts/native-install-smoke.sh "${{ matrix.mode }}"
         env:
           LL_TEST_NATIVE_DISPOSABLE: '1'
@@ -83,10 +84,63 @@ jobs:
           docker exec --user node --workdir /work \
             --env HOME=/home/node --env RUNNER_TEMP=/tmp \
             --env DATABASE_URL --env REDIS_URL --env LL_TEST_NATIVE_DISPOSABLE \
-            ll-native bash scripts/native-install-smoke.sh debian
+            ll-native bash -c "bash instalar-vps.sh --debian --plan && bash scripts/native-install-smoke.sh debian"
       - name: Remover ambiente de teste
         if: always()
         run: docker rm -f ll-native || true
+  bootstrap-vps:
+    # VM GitHub descartável; testa systemd real e não usa serviços de produção.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preparar PostgreSQL preexistente da imagem do runner, se houver
+        run: |
+          if systemctl cat postgresql.service >/dev/null 2>&1; then
+            sudo systemctl start postgresql.service
+          fi
+      - name: Instalar em VPS descartavel
+        run: |
+          sudo bash instalar-vps.sh --ubuntu --install
+          sudo systemctl is-active livrelocal.service livrelocal-redis.service
+          sudo -u livrelocal -H bash /opt/livrelocal/gerenciar.sh status
+          sudo bash -c 'test "$(stat -c %a /opt/livrelocal/.env)" = 600'
+          if sudo bash instalar-vps.sh --ubuntu --install; then
+            echo "Reinstalacao indevida"
+            exit 1
+          fi
+      - name: Criar administrador e validar persistencia
+        run: |
+          set -euo pipefail
+          export TEST_SETUP_KEY="$(sudo -u livrelocal -H bash /opt/livrelocal/gerenciar.sh chave)"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:3080';
+          const r=await fetch(base+'/api/install',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({key:process.env.TEST_SETUP_KEY.trim().split('\n').at(-1),name:'Bootstrap Admin',email:'bootstrap@example.test',password:'bootstrap-ci-test-password'})});
+          assert.equal(r.status,201);
+          JS
+          unset TEST_SETUP_KEY
+          sudo systemctl restart livrelocal.service
+          for n in $(seq 1 40); do
+            if sudo -u livrelocal -H bash /opt/livrelocal/gerenciar.sh status; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:3080';
+          const r=await fetch(base+'/api/auth/login',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({email:'bootstrap@example.test',password:'bootstrap-ci-test-password'})});
+          assert.equal(r.status,200);
+          assert.equal((await r.json()).moderator,true);
+          assert.equal((await fetch(base+'/api/install').then(r=>r.json())).required,false);
+          JS
+      - name: Diagnostico sem credenciais
+        if: failure()
+        run: |
+          sudo systemctl status livrelocal.service livrelocal-redis.service --no-pager || true
+          sudo journalctl -u livrelocal.service -u livrelocal-redis.service -n 30 --no-pager || true
   services-smoke:
     runs-on: ubuntu-24.04
     services:

@@ -2,6 +2,10 @@
 # Comandos nativos. Use aaPanel ou systemd para gerenciar o processo.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
+# Runtime exclusivo criado pelo bootstrap de VPS; nao interfere no aaPanel.
+if [[ "$(pwd -P)" == /opt/livrelocal && -x /opt/livrelocal-node/bin/node ]]; then
+  export PATH="/opt/livrelocal-node/bin:$PATH"
+fi
 umask 077
 if [[ "$(id -u)" == 0 ]]; then
   echo "Use o mesmo usuario sem privilegios que executa o projeto." >&2
